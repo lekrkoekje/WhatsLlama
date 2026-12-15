@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { formatDuration, parseDuration } from '../src/duration.js';
+import { RateLimiter } from '../src/limiter.js';
 import { People, parseTarget } from '../src/people.js';
 import { Settings, parseSetting } from '../src/settings.js';
 
@@ -38,6 +39,16 @@ test('admins can not be banned', () => {
   const person = people.findOrCreate({ number: '12025550123' });
   people.setAdmin(person, true);
   assert.throws(() => people.ban(person), /admin/);
+});
+
+test('rate limit warns once per window', () => {
+  const limiter = new RateLimiter();
+  assert.ok(limiter.check('a', 2, 60, 0).ok);
+  assert.ok(limiter.check('a', 2, 60, 1000).ok);
+  assert.deepEqual(limiter.check('a', 2, 60, 2000), { ok: false, warn: true, retryIn: 58000 });
+  assert.equal(limiter.check('a', 2, 60, 3000).warn, false);
+  assert.ok(limiter.check('a', 2, 60, 60001).ok);
+  assert.ok(limiter.check('b', 0, 60, 0).ok);
 });
 
 test('settings are checked and saved', () => {
