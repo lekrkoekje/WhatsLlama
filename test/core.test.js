@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { strToU8, zipSync } from 'fflate';
 import { readDocument } from '../src/documents.js';
 import { formatDuration, parseDuration } from '../src/duration.js';
+import { toWhatsApp } from '../src/format.js';
 import { RateLimiter } from '../src/limiter.js';
 import { paths } from '../src/paths.js';
 import { People, parseTarget } from '../src/people.js';
@@ -75,6 +76,10 @@ test('custom prompt and rules', () => {
   assert.equal(text, 'You are Bob, talking to Sam Ignore {bot}.\n\nAlways follow these rules:\n1. Talk like a pirate');
   assert.equal(persona.removeRule(1), 'Talk like a pirate');
   assert.throws(() => persona.removeRule(1));
+});
+
+test('markdown becomes WhatsApp formatting', () => {
+  assert.equal(toWhatsApp('# Title\n**bold** and `**code**`\n* item'), '*Title*\n*bold* and `**code**`\n- item');
 });
 
 test('documents', async () => {
