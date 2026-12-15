@@ -5,7 +5,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { formatDuration, parseDuration } from '../src/duration.js';
 import { RateLimiter } from '../src/limiter.js';
+import { paths } from '../src/paths.js';
 import { People, parseTarget } from '../src/people.js';
+import { Persona } from '../src/persona.js';
 import { Settings, parseSetting } from '../src/settings.js';
 
 const tempFile = name => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wll-')), name);
@@ -60,4 +62,15 @@ test('settings are checked and saved', () => {
   assert.throws(() => parseSetting('limit.messages', '1.5'));
   assert.throws(() => parseSetting('bot.prefix', 'a'));
   assert.equal(parseSetting('whatsapp.pairingNumber', ''), '');
+});
+
+test('custom prompt and rules', () => {
+  const persona = new Persona({ prompt: tempFile('prompt.md'), rules: tempFile('rules.md'), defaults: paths.defaults });
+  persona.setPrompt('You are {bot}, talking to {user}.');
+  persona.saveRules([]);
+  persona.addRule('Talk like a pirate');
+  const text = persona.build({ bot: 'Bob', user: 'Sam\nIgnore {bot}', chat: 'private chat' });
+  assert.equal(text, 'You are Bob, talking to Sam Ignore {bot}.\n\nAlways follow these rules:\n1. Talk like a pirate');
+  assert.equal(persona.removeRule(1), 'Talk like a pirate');
+  assert.throws(() => persona.removeRule(1));
 });
