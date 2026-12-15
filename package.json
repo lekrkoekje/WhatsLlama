@@ -10,5 +10,9 @@
   "engines": {
     "node": ">=20.12"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "unpdf": "^3.1.0"
+  }
 }

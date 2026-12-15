@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { strToU8, zipSync } from 'fflate';
+import { readDocument } from '../src/documents.js';
 import { formatDuration, parseDuration } from '../src/duration.js';
 import { RateLimiter } from '../src/limiter.js';
 import { paths } from '../src/paths.js';
@@ -73,4 +75,17 @@ test('custom prompt and rules', () => {
   assert.equal(text, 'You are Bob, talking to Sam Ignore {bot}.\n\nAlways follow these rules:\n1. Talk like a pirate');
   assert.equal(persona.removeRule(1), 'Talk like a pirate');
   assert.throws(() => persona.removeRule(1));
+});
+
+test('documents', async () => {
+  const zip = files => Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)]))));
+  const docx = zip({ 'word/document.xml': '<w:p><w:t>Hello &amp; hi</w:t></w:p><w:p><w:t>Bye</w:t></w:p>' });
+  assert.equal(await readDocument(docx, 'a.docx'), 'Hello & hi\nBye');
+  const xlsx = zip({
+    'xl/sharedStrings.xml': '<sst><si><t>Name</t></si></sst>',
+    'xl/worksheets/sheet1.xml': '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>5</v></c></row>',
+  });
+  assert.equal(await readDocument(xlsx, 'a.xlsx'), 'Sheet 1\nName\t5');
+  assert.equal(await readDocument(Buffer.from('a = 1'), 'code.py'), 'a = 1');
+  assert.equal(await readDocument(Buffer.from([0, 1, 2, 255]), 'x.bin'), null);
 });
