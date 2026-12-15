@@ -1,0 +1,14 @@
+{
+  "name": "whatsllama",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Run your own AI chatbot on WhatsApp with a local model",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "license": "MIT"
+}
