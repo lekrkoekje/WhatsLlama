@@ -3,9 +3,53 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { formatDuration, parseDuration } from '../src/duration.js';
+import { RateLimiter } from '../src/limiter.js';
+import { People, parseTarget } from '../src/people.js';
 import { Settings, parseSetting } from '../src/settings.js';
 
 const tempFile = name => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wll-')), name);
+
+test('durations', () => {
+  assert.equal(parseDuration('1d12h'), 36 * 3600e3);
+  assert.equal(parseDuration('perm'), Infinity);
+  for (const bad of ['', '0m', 'spam', '2', '2x']) assert.equal(parseDuration(bad), null);
+  assert.equal(formatDuration(90 * 60e3), '1 hour 30 minutes');
+});
+
+test('targets', () => {
+  assert.deepEqual(parseTarget('+1 202 555 0123'), { number: '12025550123' });
+  assert.deepEqual(parseTarget('lid:123'), { lid: '123' });
+  for (const bad of ['0205550123', 'sam', '@sam', '', '+12']) assert.equal(parseTarget(bad), null);
+});
+
+test('a ban follows every identity of a user', () => {
+  const people = new People(tempFile('people.json'));
+  people.seen({ lid: '99' });
+  people.ban(people.findOrCreate({ number: '12025550123' }), { duration: 60e3 });
+  const person = people.seen({ lid: '99', number: '12025550123' });
+  assert.equal(people.list.length, 1);
+  assert.ok(people.activeBan(person));
+  person.ban.until = Date.now() - 1;
+  assert.equal(people.activeBan(person), null);
+});
+
+test('admins can not be banned', () => {
+  const people = new People(tempFile('people.json'));
+  const person = people.findOrCreate({ number: '12025550123' });
+  people.setAdmin(person, true);
+  assert.throws(() => people.ban(person), /admin/);
+});
+
+test('rate limit warns once per window', () => {
+  const limiter = new RateLimiter();
+  assert.ok(limiter.check('a', 2, 60, 0).ok);
+  assert.ok(limiter.check('a', 2, 60, 1000).ok);
+  assert.deepEqual(limiter.check('a', 2, 60, 2000), { ok: false, warn: true, retryIn: 58000 });
+  assert.equal(limiter.check('a', 2, 60, 3000).warn, false);
+  assert.ok(limiter.check('a', 2, 60, 60001).ok);
+  assert.ok(limiter.check('b', 0, 60, 0).ok);
+});
 
 test('settings are checked and saved', () => {
   const file = tempFile('settings.json');
