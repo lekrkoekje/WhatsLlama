@@ -113,6 +113,7 @@ You can use these in the prompt:
 | `/help` | Show the commands |
 | `/reset` | Forget this conversation. In groups only for admins |
 | `/poll Pizza? \| Yes \| No` | Make a poll |
+| `/vote` | Let the bot vote on the poll you reply to |
 | `/results` | Show the votes of the last poll, or the one you reply to |
 | `/me` | Show what the bot knows about you |
 
@@ -163,7 +164,7 @@ Always use a number with country code. If someone's number is hidden, use the ID
 | Voice and audio | `files.voice` | Listens to it |
 | Videos and GIFs | `files.videos` | Looks at 6 frames and listens to the sound |
 | Documents | `files.documents` | Reads PDF, Word, PowerPoint, Excel, OpenDocument, text and code |
-| Polls | `files.polls` | Reads them, and makes them with `/poll` |
+| Polls | `files.polls` | Votes on them, and makes them with `/poll` |
 | Locations | `files.locations` | Reads the place and coordinates |
 | Contacts | `files.contacts` | Reads the name and number |
 | Events | `files.events` | Reads the name, time and place |
@@ -172,6 +173,9 @@ Everything is on by default. Turn something off in the menu, or with `/set files
 
 Images and videos need a model with vision, voice messages need one with audio. `gemma4:e4b` has both. Run
 `ollama show <model>` to see what a model can do.
+
+The bot picks one option in every poll it gets in a private chat. In a group, reply to the poll with `/vote`. The poll has to be sent
+while the bot is online.
 
 Scanned PDFs without text don't work, and poll votes are forgotten when the bot restarts.
 
@@ -229,6 +233,7 @@ The switches are in the table under [Files](#files).
 
 | Setting | Default | |
 |---|---|---|
+| `files.pollReply` | `vote` | `vote`, `text` or `both`. With `both` the bot also gives a reason |
 | `files.maxMb` | `20` | Biggest file in MB |
 | `files.maxSeconds` | `120` | Longest audio or video in seconds |
 | `files.maxCharacters` | `12000` | How much of a document is read |

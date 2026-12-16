@@ -67,6 +67,16 @@ export const COMMANDS = {
     },
   },
 
+  vote: {
+    about: 'let me vote on the poll you reply to',
+    async run({ bot, msg, person }) {
+      if (!bot.settings.get('files.polls')) throw new CommandError('Polls are turned off.');
+      const poll = bot.polls.get(msg.quoted?.id);
+      if (!poll || poll.chat !== msg.chat) throw new CommandError("Reply to a poll from someone else that was sent while I'm online.");
+      await bot.ask({ ...poll, mustVote: true }, person);
+    },
+  },
+
   results: {
     about: 'show the votes of my last poll, or the one you reply to',
     run({ bot, msg }) {
