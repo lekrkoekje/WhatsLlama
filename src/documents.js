@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from 'fflate';
 const MAX_UNZIPPED = 50 * 1024 * 1024;
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-const decode = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, dec, name) => {
+export const decode = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole, hex, dec, name) => {
   if (name) return ENTITIES[name] ?? whole;
   const code = parseInt(hex ?? dec, hex ? 16 : 10);
   return code <= 0x10ffff ? String.fromCodePoint(code) : '';
