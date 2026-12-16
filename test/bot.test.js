@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeEach, test } from 'node:test';
+import { Bot } from '../src/bot.js';
+import { Memory } from '../src/memory.js';
+import { parseMessage } from '../src/parse.js';
+import { paths } from '../src/paths.js';
+import { People } from '../src/people.js';
+import { Persona } from '../src/persona.js';
+import { Settings } from '../src/settings.js';
+
+const ME = { number: '12025550100', lid: '1000' };
+const ADMIN = '12025550111';
+const USER = '12025550122';
+let bot;
+let sent;
+let asked;
+let count;
+
+beforeEach(() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wll-'));
+  sent = [];
+  asked = [];
+  count = 0;
+  bot = new Bot({
+    settings: new Settings(path.join(dir, 'settings.json')),
+    people: new People(path.join(dir, 'people.json')),
+    persona: new Persona({ prompt: path.join(dir, 'prompt.md'), rules: path.join(dir, 'rules.md'), defaults: paths.defaults }),
+    memory: new Memory(path.join(dir, 'chats')),
+    ollama: {
+      can: () => true,
+      hasModel: async name => name === 'other',
+      refresh: async () => {},
+      chat: async messages => { asked.push(messages); return '**hi**'; },
+    },
+    whatsapp: {
+      send: async (chat, text) => { sent.push({ chat, text }); },
+      sendPoll: async (chat, question, options) => { sent.push({ chat, question, options }); },
+      typing: () => {},
+      read: () => {},
+    },
+  });
+  bot.people.setAdmin(bot.people.findOrCreate({ number: ADMIN }), true);
+});
+
+const message = (from, content, { group, mention } = {}) => parseMessage({
+  key: group
+    ? { id: String(count += 1), remoteJid: '5@g.us', participant: `${from}@s.whatsapp.net` }
+    : { id: String(count += 1), remoteJid: `${from}@s.whatsapp.net` },
+  messageTimestamp: Math.floor(Date.now() / 1000),
+  pushName: 'Sam',
+  message: typeof content === 'string'
+    ? { extendedTextMessage: { text: content, contextInfo: { mentionedJid: mention ? ['1000@lid'] : [] } } }
+    : content,
+}, ME);
+
+const say = async (...args) => {
+  await bot.handle(message(...args));
+  return sent.at(-1)?.text;
+};
+
+test('answers, formats and remembers', async () => {
+  assert.equal(await say(USER, 'hello'), '*hi*');
+  await say(USER, 'again');
+  assert.deepEqual(asked[1].slice(1).map(m => m.content), ['hello', '*hi*', 'again']);
+  await say(USER, '/reset');
+  await say(USER, 'new');
+  assert.equal(asked[2].length, 2);
+});
+
+test('banned users get one message', async () => {
+  await say(ADMIN, `/ban +${USER} 2h being rude`);
+  assert.match(await say(USER, 'hello'), /banned for 2 hours\.\nReason: being rude/);
+  const before = sent.length;
+  await say(USER, 'hello?');
+  assert.equal(sent.length, before);
+  await say(ADMIN, `/unban +${USER}`);
+  assert.equal(await say(USER, 'hello'), '*hi*');
+});
+
+test('users can not use admin commands', async () => {
+  assert.match(await say(USER, `/ban +${ADMIN}`), /don't know that command/);
+  assert.match(await say(ADMIN, `/ban +${ADMIN}`), /is an admin/);
+  assert.match(await say(ADMIN, '/set ai.host http://example.com'), /only be changed in the terminal/);
+});
+
+test('groups only react to mentions and keep admin replies private', async () => {
+  await say(USER, 'hello', { group: true });
+  assert.equal(sent.length, 0);
+  await say(USER, 'hello', { group: true, mention: true });
+  assert.equal(sent[0].chat, '5@g.us');
+  assert.equal(asked[0].at(-1).content, 'Sam: hello');
+  await say(ADMIN, '/users', { group: true });
+  assert.equal(sent.at(-1).chat, `${ADMIN}@s.whatsapp.net`);
+});
+
+test('rate limit skips admins', async () => {
+  await say(ADMIN, '/set limit.messages 1');
+  await say(USER, 'one');
+  assert.match(await say(USER, 'two'), /Slow down/);
+  await say(ADMIN, 'one');
+  assert.equal(await say(ADMIN, 'two'), '*hi*');
+});
+
+test('every message type can be turned off', async () => {
+  const poll = { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } };
+  await say(USER, poll);
+  assert.equal(asked[0].at(-1).content, '[Poll: Lunch?]\n- Yes\n- No');
+  await say(ADMIN, '/set files.polls off');
+  assert.equal(await say(USER, poll), 'Polls are turned off.');
+  await say(ADMIN, '/set files.voice off');
+  assert.equal(await say(USER, { audioMessage: { mimetype: 'audio/ogg' } }), 'Voice messages are turned off.');
+  await say(ADMIN, '/set files.images off');
+  assert.equal(await say(USER, { documentMessage: { mimetype: 'image/png', fileName: 'a.png' } }), 'Images are turned off.');
+  await say(ADMIN, '/set files.text off');
+  assert.equal(await say(USER, 'hello'), 'Text messages are turned off.');
+});
+
+test('polls, pause, allowlist and model', async () => {
+  await say(USER, '/poll Pizza? | Yes | No');
+  assert.deepEqual(sent.at(-1).options, ['Yes', 'No']);
+  await say(ADMIN, '/pause');
+  const before = sent.length;
+  await say(USER, 'hello');
+  assert.equal(sent.length, before);
+  await say(ADMIN, '/resume');
+  await say(ADMIN, '/set chat.access allowlist');
+  await say(USER, 'hello');
+  assert.equal(asked.length, 0);
+  await say(ADMIN, `/allow +${USER}`);
+  await say(USER, 'hello');
+  assert.equal(asked.length, 1);
+  assert.match(await say(ADMIN, '/set ai.model nope'), /not installed/);
+  assert.equal(await say(ADMIN, '/set ai.model other'), 'ai.model = other');
+});

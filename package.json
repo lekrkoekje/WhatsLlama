@@ -1,0 +1,32 @@
+{
+  "name": "whatsllama",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Run your own AI chatbot on WhatsApp with a local model",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "logo": "node scripts/logo.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "baileys": "^7.2.3",
+    "chalk": "^5.6.2",
+    "fflate": "^0.8.4",
+    "ffmpeg-static": "^5.3.0",
+    "pino": "^9.14.0",
+    "qrcode-terminal": "^0.12.0",
+    "sharp": "^0.35.6",
+    "unpdf": "^3.1.0"
+  },
+  "allowScripts": {
+    "baileys": true,
+    "ffmpeg-static": true,
+    "protobufjs": true
+  }
+}
