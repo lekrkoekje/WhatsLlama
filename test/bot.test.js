@@ -45,6 +45,8 @@ beforeEach(() => {
       send: async (chat, text) => { sent.push({ chat, text }); },
       sendPoll: async (chat, question, options) => { sent.push({ chat, question, options }); },
       vote: async (raw, options) => { sent.push({ chat: raw.key.remoteJid, vote: options }); },
+      updateProfile: async (key, value) => { sent.push({ [key]: value }); },
+      logout: async () => true,
       typing: () => {},
       read: () => {},
     },
@@ -125,6 +127,14 @@ test('every message type can be turned off', async () => {
   assert.equal(await say(USER, 'hello'), 'Text messages are turned off.');
 });
 
+test('a new name is used everywhere', async () => {
+  assert.equal(await say(ADMIN, '/set bot.name Lotje'), 'bot.name = Lotje');
+  assert.deepEqual(sent[0], { name: 'Lotje' });
+  await say(USER, 'hello');
+  assert.match(asked[0][0].content, /You are Lotje/);
+  assert.match(await say(USER, '/help'), /^\*Lotje\*/);
+});
+
 test('users have their own options', async () => {
   await say(ADMIN, '/set limit.messages 0');
   assert.equal(await say(USER, '/memory off'), 'Memory is off, and I forgot this conversation.');
@@ -157,6 +167,43 @@ test('retry, export and forgetme', async () => {
   await say(USER, 'three');
   assert.equal(asked[3].length, 2);
   assert.doesNotMatch(asked[3][0].content, /tea/);
+});
+
+test('the chat of a user can be read back', async () => {
+  await say(ADMIN, '/set chat.memoryMessages 2');
+  await say(USER, 'one');
+  await say(USER, 'two');
+  await say(USER, 'three', { group: true, mention: true });
+  const person = bot.people.find({ number: USER });
+  assert.deepEqual(bot.chatOf(person).filter(m => m.role === 'user').map(m => [m.content, Boolean(m.group)]), [['one', false], ['two', false], ['Sam: three', true]]);
+  assert.equal(asked[1].length, 4);
+  assert.equal(bot.chatOf(bot.people.find({ number: ADMIN })).length, 0);
+});
+
+test('reset settings or everything', async () => {
+  await say(USER, 'hello');
+  await say(ADMIN, '/set limit.messages 3');
+  await say(ADMIN, '/prompt Be rude');
+  await bot.resetSettings();
+  assert.equal(bot.settings.get('limit.messages'), 8);
+  assert.equal(bot.persona.prompt, 'Be rude');
+  assert.equal(bot.people.list.length, 2);
+  await bot.resetAll();
+  assert.notEqual(bot.persona.prompt, 'Be rude');
+  assert.equal(bot.people.list.length, 0);
+  assert.equal(bot.memory.get(`${USER}@s.whatsapp.net`).length, 0);
+});
+
+test('an answer that is busy during a reset is not saved', async () => {
+  let finish;
+  bot.ollama.chat = () => new Promise(resolve => { finish = resolve; });
+  const first = bot.handle(message(USER, 'one'));
+  const second = bot.handle(message(USER, 'two'));
+  while (!finish) await new Promise(setImmediate);
+  await bot.resetAll();
+  finish('late');
+  await Promise.all([first, second]);
+  assert.equal(bot.memory.get(`${USER}@s.whatsapp.net`).length, 0);
 });
 
 test('votes on polls', async () => {

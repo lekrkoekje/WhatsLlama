@@ -43,18 +43,31 @@ export class WhatsApp extends EventEmitter {
     super();
     this.settings = settings;
     this.authDir = authDir;
+    this.logFile = logFile;
     this.logger = pino({ level: 'warn' }, pino.destination({ dest: logFile, mkdir: true, sync: false }));
     this.me = { number: null, lid: null };
     this.online = false;
     this.attempts = 0;
     this.sent = new Map();
     this.votes = new Map();
+    this.profile = new Map();
+    this.run = 0;
+  }
+
+  connect() {
+    this.start().catch(error => {
+      this.emit('closed', error.message, 5);
+      this.reconnect(5);
+    });
   }
 
   async start() {
     this.stopped = false;
+    this.run += 1;
+    const { run } = this;
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
     const { version } = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10_000) });
+    if (run !== this.run) return;
     const socket = makeWASocket({
       auth: state,
       version,
@@ -67,7 +80,9 @@ export class WhatsApp extends EventEmitter {
     this.socket = socket;
     this.pairingRequested = false;
 
-    socket.ev.on('creds.update', saveCreds);
+    socket.ev.on('creds.update', () => {
+      if (socket === this.socket) saveCreds();
+    });
     socket.ev.on('connection.update', update => {
       if (socket === this.socket) this.onConnection(update).catch(error => this.emit('status', error.message));
     });
@@ -90,6 +105,7 @@ export class WhatsApp extends EventEmitter {
       this.attempts = 0;
       this.me = identify(this.socket.user.id, this.socket.user.lid, this.socket.user.phoneNumber);
       this.emit('open');
+      await this.saveProfile();
     }
 
     if (connection === 'close') {
@@ -130,13 +146,56 @@ export class WhatsApp extends EventEmitter {
     }
   }
 
+  async updateProfile(key, value) {
+    this.profile.set(key, value);
+    if (this.online) await this.saveProfile();
+  }
+
+  async saveProfile() {
+    const updates = {
+      name: value => this.socket.updateProfileName(value),
+      about: value => this.socket.updateProfileStatus(value),
+      picture: value => this.socket.updateProfilePicture(jidNormalizedUser(this.socket.user.id), value),
+    };
+    for (const [key, value] of [...this.profile]) {
+      this.profile.delete(key);
+      try {
+        await updates[key](value);
+      } catch (error) {
+        throw new Error(`Could not change the ${key} on WhatsApp: ${error.message}`);
+      }
+    }
+  }
+
   stop() {
     this.stopped = true;
     clearTimeout(this.timer);
     this.socket?.end(undefined);
   }
 
+  async logout() {
+    const { socket, online } = this;
+    this.stopped = true;
+    this.run += 1;
+    this.socket = null;
+    this.online = false;
+    clearTimeout(this.timer);
+    let unlinked = !online;
+    if (online) {
+      const done = socket.logout().then(() => { unlinked = true; }, () => {});
+      await Promise.race([done, new Promise(resolve => { setTimeout(resolve, 10_000); })]);
+    }
+    socket?.end(undefined);
+    fs.rmSync(this.authDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (fs.existsSync(this.logFile)) fs.truncateSync(this.logFile);
+    this.me = { number: null, lid: null };
+    this.attempts = 0;
+    for (const map of [this.sent, this.votes, this.profile]) map.clear();
+    return unlinked;
+  }
+
   async send(chat, content, quoted) {
+    if (!this.socket) throw new Error('Not connected to WhatsApp.');
     const sent = await this.socket.sendMessage(chat, typeof content === 'string' ? { text: content } : content, quoted ? { quoted } : {});
     if (sent?.key?.id) {
       this.sent.set(sent.key.id, sent.message);
@@ -194,6 +253,6 @@ export class WhatsApp extends EventEmitter {
     return Buffer.concat(chunks);
   }
 
-  typing(chat, on) { return this.socket.sendPresenceUpdate(on ? 'composing' : 'paused', chat).catch(() => {}); }
-  read(key) { return this.socket.readMessages([key]).catch(() => {}); }
+  typing(chat, on) { return this.socket?.sendPresenceUpdate(on ? 'composing' : 'paused', chat).catch(() => {}); }
+  read(key) { return this.socket?.readMessages([key]).catch(() => {}); }
 }

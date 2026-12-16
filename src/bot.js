@@ -6,6 +6,7 @@ import { RateLimiter } from './limiter.js';
 import { MediaError, kindSetting, prepareMedia, realKind } from './media.js';
 import { describe } from './people.js';
 
+const PROFILE = { 'bot.name': 'name', 'bot.about': 'about' };
 const MAX_AGE = 5 * 60_000;
 const MEDIA_MEMORY = 15 * 60_000;
 const NAMES = {
@@ -24,6 +25,7 @@ export class Bot extends EventEmitter {
     this.lastQuestions = new Map();
     this.queue = Promise.resolve();
     this.waiting = 0;
+    this.epoch = 0;
     this.answered = 0;
     this.startedAt = Date.now();
   }
@@ -54,10 +56,18 @@ export class Bot extends EventEmitter {
         throw error;
       }
     }
+    if (PROFILE[key] && value !== previous) await this.whatsapp.updateProfile(PROFILE[key], value);
     return value;
   }
 
+  async setPicture(file) {
+    const { default: sharp } = await import('sharp');
+    const picture = await sharp(file).rotate().resize(640, 640, { fit: 'cover' }).flatten({ background: '#ffffff' }).jpeg().toBuffer();
+    await this.whatsapp.updateProfile('picture', picture);
+  }
+
   async settingsReloaded(changed, previous) {
+    for (const key of changed) if (PROFILE[key]) await this.whatsapp.updateProfile(PROFILE[key], this.settings.get(key));
     const keys = changed.filter(key => key === 'ai.model' || key === 'ai.host');
     if (!keys.length) return;
     try {
@@ -74,9 +84,39 @@ export class Bot extends EventEmitter {
     this.lastQuestions.delete(chat);
   }
 
+  async resetSettings() {
+    const { changed, previous } = this.settings.restoreDefaults();
+    await this.settingsReloaded(changed, previous);
+  }
+
+  async resetAll() {
+    this.epoch += 1;
+    const unlinked = await this.whatsapp.logout();
+    this.settings.restoreDefaults();
+    this.people.clear();
+    this.persona.reset('prompt');
+    this.persona.reset('rules');
+    this.forgetAll();
+    this.polls.clear();
+    this.handled.clear();
+    this.limiter = new RateLimiter();
+    this.answered = 0;
+    this.startedAt = Date.now();
+    return unlinked;
+  }
+
+  privateChats(person) {
+    return [person.lid && `${person.lid}@lid`, person.number && `${person.number}@s.whatsapp.net`].filter(Boolean);
+  }
+
+  chatOf(person) {
+    const messages = this.privateChats(person).flatMap(chat => this.memory.get(chat));
+    const inGroups = this.memory.groupMessages(person.id).map(message => ({ ...message, group: true }));
+    return [...messages, ...inGroups].sort((a, b) => a.time - b.time);
+  }
+
   forgetPerson(person) {
-    if (person.lid) this.forget(`${person.lid}@lid`);
-    if (person.number) this.forget(`${person.number}@s.whatsapp.net`);
+    for (const chat of this.privateChats(person)) this.forget(chat);
     this.people.forget(person);
   }
 
@@ -189,7 +229,8 @@ export class Bot extends EventEmitter {
       return;
     }
     this.waiting += 1;
-    const job = this.queue.then(() => this.answer(msg, person)).finally(() => { this.waiting -= 1; });
+    const { epoch } = this;
+    const job = this.queue.then(() => (epoch === this.epoch ? this.answer(msg, person) : null)).finally(() => { this.waiting -= 1; });
     this.queue = job.catch(() => {});
     await job;
   }
@@ -217,6 +258,7 @@ export class Bot extends EventEmitter {
     showTyping();
     const timer = setInterval(showTyping, 8000);
     const started = Date.now();
+    const { epoch } = this;
     this.emit('thinking', person);
     this.lastQuestions.delete(msg.chat);
     this.lastQuestions.set(msg.chat, { msg, person });
@@ -227,10 +269,12 @@ export class Bot extends EventEmitter {
         ? await this.vote(msg, person, question)
         : null;
       const text = voted ?? await this.answerWithText(msg, person, question);
-      if (this.usesMemory(person)) this.remember(msg, question, text);
+      if (epoch !== this.epoch) return;
+      if (this.usesMemory(person)) this.remember(msg, person, question, text);
       this.answered += 1;
       this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
     } catch (error) {
+      if (epoch !== this.epoch) return;
       if (!(error instanceof MediaError) || error.cause) this.emit('problem', (error.cause ?? error).message);
       await this.reply(msg, error instanceof MediaError ? error.message : 'Something went wrong, try again later.');
     } finally {
@@ -320,11 +364,11 @@ export class Bot extends EventEmitter {
     return messages;
   }
 
-  remember(msg, question, text) {
+  remember(msg, person, question, text) {
     this.memory.add(msg.chat, [
-      { id: msg.id, role: 'user', content: question.content, time: msg.time },
-      { role: 'assistant', content: text, time: Date.now() },
-    ], this.settings.get('chat.memoryMessages'));
+      { id: msg.id, person: person.id, role: 'user', content: question.content, time: msg.time },
+      { person: person.id, role: 'assistant', content: text, time: Date.now() },
+    ], Math.max(this.settings.get('chat.savedMessages'), this.settings.get('chat.memoryMessages')));
     for (const [chat, media] of this.recentMedia) if (Date.now() - media.at > MEDIA_MEMORY) this.recentMedia.delete(chat);
     if (question.attachments.length) this.recentMedia.set(msg.chat, { id: msg.id, attachments: question.attachments, at: Date.now() });
   }

@@ -12,4 +12,14 @@ export function toWhatsApp(markdown) {
 
 export const clean = text => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
 
+export function wrap(text, width) {
+  const lines = [''];
+  for (const word of text.split(' ').flatMap(part => part.match(new RegExp(`.{1,${width}}`, 'gu')) ?? [''])) {
+    const line = lines.at(-1);
+    if (line && line.length + word.length + 1 > width) lines.push(word);
+    else lines[lines.length - 1] = line ? `${line} ${word}` : word;
+  }
+  return lines;
+}
+
 export const shorten = (text, max) => (text.length > max ? `${text.slice(0, Math.max(0, max - 3))}...` : text);

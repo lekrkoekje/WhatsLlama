@@ -1,11 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import chalk from 'chalk';
 import { formatDuration, parseDuration } from '../duration.js';
-import { clean, shorten } from '../format.js';
+import { clean, shorten, wrap } from '../format.js';
+import { describeAbilities, fetchModels, fetchVersions, groupModels } from '../library.js';
 import { banText, describe, parseTarget } from '../people.js';
 import { GROUPS, SCHEMA, parseSetting, showSetting } from '../settings.js';
 import { banner, green } from './ascii.js';
-import { confirm, input, logs, notice, select, working } from './widgets.js';
+import { confirm, input, logs, notice, reader, select, working } from './widgets.js';
 
 const WHO = ['A number with country code, like +12025550123.'];
 const label = person => {
@@ -40,7 +42,7 @@ export class Menu {
     const state = { online: paused ? chalk.yellow('Paused') : green('Online'), link: chalk.yellow('Not linked') }[this.link.state]
       ?? chalk.yellow(this.link.text || 'Connecting');
     const lines = [
-      `${state}  ${chalk.gray(`${model}   up ${formatDuration(uptime)}`)}`,
+      `${chalk.bold(clean(this.bot.settings.get('bot.name')))}  ${state}  ${chalk.gray(`${model}   up ${formatDuration(uptime)}`)}`,
       chalk.gray(`${users} ${users === 1 ? 'user' : 'users'}   ${banned} banned   ${answered} answered   ${waiting} waiting`),
     ];
     if (this.activity) lines.push(`${green(this.screen.frame)} ${this.activity}`);
@@ -56,6 +58,7 @@ export class Menu {
         index,
         back: 'quit',
         items: () => [
+          { label: 'Bot profile', run: () => this.profile() },
           { label: 'Settings', run: () => this.settings() },
           { label: 'Prompt and rules', run: () => this.persona() },
           { label: 'Users', run: () => this.users() },
@@ -64,6 +67,7 @@ export class Menu {
           { label: 'Logs', run: () => logs(this.screen) },
           { label: this.bot.settings.get('bot.paused') ? 'Resume' : 'Pause', run: () => this.togglePause() },
           ...(this.link.state === 'link' ? [{ label: 'Link WhatsApp', run: () => this.linkPage() }] : []),
+          { label: 'Reset', run: () => this.reset() },
           { label: 'Quit', run: () => this.quit() },
         ],
       });
@@ -74,6 +78,46 @@ export class Menu {
 
   async quit() {
     if (await confirm(this.screen, 'Stop the bot?')) this.screen.onQuit();
+  }
+
+  async reset() {
+    const choice = await select(this.screen, {
+      title: 'Reset',
+      items: [
+        { label: 'Reset settings', value: 'keeps users, bans, chats, prompt and rules', run: () => this.resetSettings() },
+        { label: 'Reset everything', value: 'like a new install', run: () => this.resetAll() },
+      ],
+    });
+    await choice?.run();
+  }
+
+  async resetSettings() {
+    if (!await confirm(this.screen, 'Set all settings back to default?')) return;
+    await working(this.screen, 'Resetting settings', () => this.bot.resetSettings());
+    await notice(this.screen, 'Reset settings', 'All settings are back to default.');
+  }
+
+  async resetAll() {
+    const answer = await input(this.screen, {
+      title: 'Reset everything',
+      info: [
+        'This deletes all settings, users, admins, bans, chats, the prompt, the rules and the WhatsApp login.',
+        'You can not undo this. Type RESET to continue.',
+      ],
+      check: text => (text === 'RESET' ? null : 'Type RESET, or press Esc to cancel.'),
+    });
+    if (!answer) return;
+    const unlinked = await working(this.screen, 'Resetting everything', () => this.bot.resetAll());
+    this.screen.logs.length = 0;
+    this.activity = null;
+    Object.assign(this.link, { state: 'connecting', text: 'Connecting to WhatsApp', qr: null, code: null });
+    if (!unlinked) {
+      await notice(this.screen, 'Almost done', 'WhatsApp did not answer. Remove the bot yourself on its phone: WhatsApp > Settings > Linked devices.');
+    }
+    await this.startModel();
+    await this.setupAdmin();
+    this.bot.whatsapp.connect();
+    await this.linkPage();
   }
 
   togglePause() {
@@ -98,6 +142,38 @@ export class Menu {
       },
       key: (_, key) => { if (key.name === 'escape') close(); },
     }));
+  }
+
+  async profile() {
+    const { settings } = this.bot;
+    let index = 0;
+    for (;;) {
+      const choice = await select(this.screen, {
+        title: 'Bot profile',
+        info: [chalk.gray('Changes are also made on the WhatsApp account of the bot.')],
+        index,
+        items: () => [
+          { label: 'Name', value: settings.get('bot.name'), run: () => this.editSetting('bot.name') },
+          { label: 'About', value: showSetting(settings.get('bot.about')), run: () => this.editSetting('bot.about') },
+          { label: 'Profile picture', run: () => this.picture() },
+        ],
+      });
+      if (!choice) return;
+      index = choice.index;
+      await this.attempt(choice.run);
+    }
+  }
+
+  async picture() {
+    const text = await input(this.screen, {
+      title: 'Profile picture',
+      info: ['The path of an image on this PC. You can also drag the file into this window.'],
+      check: value => (fs.existsSync(value.replace(/^["']|["']$/g, '')) ? null : 'That file does not exist.'),
+    });
+    if (!text) return;
+    await working(this.screen, 'Saving the picture', () => this.bot.setPicture(text.replace(/^["']|["']$/g, '')));
+    const when = this.link.state === 'online' ? 'The picture is changed.' : 'The picture changes as soon as the bot is connected. Keep it running until then.';
+    await notice(this.screen, 'Profile picture', when);
   }
 
   async settings() {
@@ -152,29 +228,102 @@ export class Menu {
     return value === null ? null : this.bot.changeSetting(key, value);
   }
 
-  async chooseModel() {
-    const models = await this.bot.ollama.models();
-    const current = this.bot.settings.get('ai.model');
-    const choice = await select(this.screen, {
-      title: 'Model',
-      index: Math.max(0, models.indexOf(current)),
-      items: [...models.map(name => ({ label: name, name })), { label: 'Download another model' }],
-    });
-    if (!choice) return;
-    let { name } = choice;
-    if (!name) {
-      name = await input(this.screen, {
-        title: 'Download a model',
-        info: ['Find models on https://ollama.com/library'],
-        check: text => (/^\S+$/.test(text) ? null : 'Enter a model name, like gemma4:e4b.'),
-      });
-      if (!name) return;
-      await this.download(name);
+  async startModel() {
+    const { settings, ollama } = this.bot;
+    for (;;) {
+      const installed = await this.attempt(() => ollama.hasModel(settings.get('ai.model')));
+      if (settings.get('ai.askModel') || !installed) {
+        const done = await this.attempt(() => this.chooseModel({ back: installed ? `use ${settings.get('ai.model')}` : 'back' }));
+        if (done) return;
+      }
+      if (installed) {
+        const loaded = await this.attempt(async () => {
+          await this.useModel(settings.get('ai.model'));
+          return true;
+        });
+        if (loaded) return;
+        settings.set('ai.askModel', true);
+      }
     }
+  }
+
+  async chooseModel({ back = 'back' } = {}) {
+    const { ollama, settings } = this.bot;
+    for (;;) {
+      const current = settings.get('ai.model');
+      const installed = await working(this.screen, 'Looking up your models', async () => Promise.all(
+        (await ollama.models()).map(async name => ({ name, abilities: await ollama.abilitiesOf(name) })),
+      ));
+      const items = [
+        { heading: 'Installed' },
+        ...installed.map(({ name, abilities }) => ({ label: name, value: describeAbilities(abilities), name })),
+        ...(installed.some(({ name }) => name === current) ? [] : [{ label: current, value: 'not installed yet, will be downloaded', name: current }]),
+        { heading: '' },
+        { heading: 'More' },
+        { label: 'Show all Ollama models', action: 'library' },
+        { label: 'Enter a name', action: 'type' },
+      ];
+      const choice = await select(this.screen, {
+        title: 'Which model do you want to use?', back, items, index: Math.max(1, items.findIndex(item => item.name === current)),
+      });
+      if (!choice) return false;
+      const name = choice.name ?? await this.attempt(() => (choice.action === 'library' ? this.browseModels() : this.typeModel()));
+      if (name && await this.attempt(async () => {
+        await this.useModel(name);
+        return true;
+      })) return true;
+    }
+  }
+
+  async useModel(name) {
+    if (!await this.bot.ollama.hasModel(name)) await this.download(name);
     await working(this.screen, `Loading ${name}`, async () => {
       await this.bot.changeSetting('ai.model', name);
       await this.bot.ollama.load();
     });
+  }
+
+  typeModel() {
+    return input(this.screen, {
+      title: 'Enter a model name',
+      info: ['For example gemma4:e4b'],
+      check: text => (/^\S+$/.test(text) ? null : 'Enter a name without spaces.'),
+    });
+  }
+
+  async browseModels() {
+    const groups = groupModels(await working(this.screen, 'Getting all models from ollama.com', fetchModels));
+    const items = groups.flatMap(({ title, models, chat }, i) => [
+      ...(i ? [{ heading: '' }] : []),
+      { heading: title },
+      ...models.map(model => ({
+        label: model.name, value: [model.downloads.padStart(6), model.sizes.join(' ')].join('  '), model, title, chat,
+      })),
+    ]);
+    let index = 0;
+    for (;;) {
+      const choice = await select(this.screen, { title: 'All Ollama models', items, index, searchable: true });
+      if (!choice) return null;
+      index = items.findIndex(item => item.model === choice.model);
+      const { model, title, chat } = choice;
+      if (!chat) {
+        await notice(this.screen, model.name, `${title}\n\n${wrap(clean(model.about), this.screen.columns - 1).join('\n')}\n\n${chalk.yellow('The bot can not use this model.')}`);
+        continue;
+      }
+      const version = await this.attempt(() => this.chooseVersion(model));
+      if (version) return version;
+    }
+  }
+
+  async chooseVersion(model) {
+    const versions = await working(this.screen, `Looking up ${model.name}`, () => fetchVersions(model.name));
+    if (!versions.length) throw new Error(`${model.name} has no version that runs on your PC.`);
+    const choice = await select(this.screen, {
+      title: model.name,
+      info: () => [...wrap(clean(model.about), this.screen.columns - 1), '', `Understands: ${describeAbilities(model.abilities)}`].map(line => chalk.gray(line)),
+      items: versions.map(({ name, size }) => ({ label: name, value: size })),
+    });
+    return choice?.label ?? null;
   }
 
   download(name) {
@@ -279,6 +428,8 @@ export class Menu {
         info: () => [chalk.gray(this.describeFlags(person))],
         index,
         items: () => [
+          { label: 'Read chat', run: () => this.readChat(person) },
+          { label: 'Forget chat', run: () => this.forgetChat(person) },
           people.activeBan(person)
             ? { label: 'Unban', run: () => people.unban(person) }
             : { label: 'Ban', run: () => this.ban(person) },
@@ -290,6 +441,25 @@ export class Menu {
       index = choice.index;
       await this.attempt(choice.run);
     }
+  }
+
+  readChat(person) {
+    const messages = this.bot.chatOf(person);
+    const lines = columns => messages.flatMap(({ role, content, time, group }) => {
+      const who = role === 'user' ? green.bold(clean(person.name) || describe(person)) : chalk.cyan.bold(clean(this.bot.settings.get('bot.name')));
+      const when = new Date(time).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+      return [
+        `${who} ${chalk.gray(`${when}${group ? ', in a group' : ''}`)}`,
+        ...content.split('\n').flatMap(line => wrap(clean(line), columns - 3)).map(line => `  ${line}`),
+        '',
+      ];
+    });
+    return reader(this.screen, { title: `Chat with ${label(person)}`, lines, empty: 'No saved messages. Memory can be off for this user.' });
+  }
+
+  async forgetChat(person) {
+    if (!await confirm(this.screen, `Forget the private chat with ${label(person)}?`)) return;
+    for (const chat of this.bot.privateChats(person)) this.bot.forget(chat);
   }
 
   async ban(person) {

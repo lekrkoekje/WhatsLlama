@@ -11,12 +11,18 @@ export class Memory {
     return path.join(this.dir, `${chat.replace(/[^\w@.-]/g, '_')}.json`);
   }
 
-  get(chat, limit) {
+  get(chat, limit = Infinity) {
     return readJson(this.file(chat), []).slice(-limit);
   }
 
   add(chat, messages, limit) {
     writeJson(this.file(chat), [...readJson(this.file(chat), []), ...messages].slice(-limit));
+  }
+
+  groupMessages(personId) {
+    if (!fs.existsSync(this.dir)) return [];
+    return fs.readdirSync(this.dir).filter(name => name.endsWith('@g.us.json'))
+      .flatMap(name => readJson(path.join(this.dir, name), []).filter(message => message.person === personId));
   }
 
   dropFrom(chat, id) {

@@ -5,11 +5,13 @@ import { readJson, writeJson } from './files.js';
 // terminalOnly settings can't be changed from WhatsApp.
 export const SCHEMA = {
   'bot.name': { group: 'Bot', label: 'Name', type: 'text', default: 'WhatsLlama', max: 40 },
+  'bot.about': { group: 'Bot', label: 'About text on WhatsApp', type: 'text', default: '', max: 139, pattern: /^.*$/, hint: 'one line of text' },
   'bot.prefix': { group: 'Bot', label: 'Command prefix', type: 'text', default: '/', max: 3, pattern: /^[^\s\w@+]+$/, hint: 'symbols only, like / or !' },
   'bot.paused': { group: 'Bot', label: 'Paused', type: 'switch', default: false },
   'bot.showMessages': { group: 'Bot', label: 'Show messages in terminal', type: 'switch', default: true },
 
   'ai.model': { group: 'AI', label: 'Model', type: 'text', default: 'gemma4:e4b', max: 200 },
+  'ai.askModel': { group: 'AI', label: 'Ask for a model at startup', type: 'switch', default: true },
   'ai.host': { group: 'AI', label: 'Ollama address', type: 'text', default: 'http://127.0.0.1:11434', max: 200, pattern: /^https?:\/\/\S+$/, hint: 'a http(s) address', terminalOnly: true },
   'ai.temperature': { group: 'AI', label: 'Temperature', type: 'number', default: 0.7, min: 0, max: 2 },
   'ai.contextSize': { group: 'AI', label: 'Context size (tokens)', type: 'integer', default: 8192, min: 1024, max: 1048576 },
@@ -22,6 +24,7 @@ export const SCHEMA = {
   'chat.groups': { group: 'Chats', label: 'Reply in groups', type: 'choice', options: ['mention', 'all', 'off'], default: 'mention' },
   'chat.memory': { group: 'Chats', label: 'Remember conversations', type: 'switch', default: true },
   'chat.memoryMessages': { group: 'Chats', label: 'Messages to remember', type: 'integer', default: 20, min: 2, max: 500 },
+  'chat.savedMessages': { group: 'Chats', label: 'Messages to save per chat', type: 'integer', default: 500, min: 2, max: 100000 },
   'chat.userOptions': { group: 'Chats', label: 'Let users set their own options', type: 'switch', default: true },
   'chat.quote': { group: 'Chats', label: 'Quote the question in private chats', type: 'switch', default: false },
   'chat.typing': { group: 'Chats', label: 'Show "typing..."', type: 'switch', default: true },
@@ -107,10 +110,18 @@ export class Settings extends EventEmitter {
       try {
         values[key] = key in saved ? parseSetting(key, saved[key]) : rule.default;
       } catch (error) {
-        throw new Error(`${this.file}: "${key}" is wrong. ${error.message}`);
+        throw new Error(`settings.json: "${key}" is wrong. ${error.message}`);
       }
     }
     return values;
+  }
+
+  restoreDefaults() {
+    const previous = this.values;
+    this.values = Object.fromEntries(Object.entries(SCHEMA).map(([key, rule]) => [key, rule.default]));
+    this.save();
+    const changed = Object.keys(this.values).filter(key => this.values[key] !== previous[key]);
+    return { changed, previous };
   }
 
   reload() {
