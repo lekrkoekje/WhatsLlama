@@ -112,7 +112,17 @@ You can use these in the prompt:
 |---|---|
 | `/help` | Show the commands |
 | `/reset` | Forget this conversation. In groups only for admins |
+| `/retry` | Answer your last message again |
+| `/memory [on \| off]` | Let the bot remember what you say, or not |
+| `/language [language \| reset]` | Always get answers in one language |
+| `/length [short \| normal \| long]` | How long the answers are |
+| `/name [name \| reset]` | What the bot calls you |
+| `/about [text \| reset]` | Something the bot should keep in mind about you |
+| `/model` | Show which model the bot uses |
+| `/export` | Get your conversation as a file |
+| `/forgetme` | Delete your private chat and options |
 | `/poll Pizza? \| Yes \| No` | Make a poll |
+| `/vote` | Let the bot vote on the poll you reply to |
 | `/results` | Show the votes of the last poll, or the one you reply to |
 | `/me` | Show what the bot knows about you |
 
@@ -163,7 +173,7 @@ Always use a number with country code. If someone's number is hidden, use the ID
 | Voice and audio | `files.voice` | Listens to it |
 | Videos and GIFs | `files.videos` | Looks at 6 frames and listens to the sound |
 | Documents | `files.documents` | Reads PDF, Word, PowerPoint, Excel, OpenDocument, text and code |
-| Polls | `files.polls` | Reads them, and makes them with `/poll` |
+| Polls | `files.polls` | Votes on them, and makes them with `/poll` |
 | Locations | `files.locations` | Reads the place and coordinates |
 | Contacts | `files.contacts` | Reads the name and number |
 | Events | `files.events` | Reads the name, time and place |
@@ -173,11 +183,17 @@ Everything is on by default. Turn something off in the menu, or with `/set files
 Images and videos need a model with vision, voice messages need one with audio. `gemma4:e4b` has both. Run
 `ollama show <model>` to see what a model can do.
 
+The bot picks one option in every poll it gets in a private chat. In a group, reply to the poll with `/vote`. The poll has to be sent
+while the bot is online.
+
 Scanned PDFs without text don't work, and poll votes are forgotten when the bot restarts.
 
 ## Settings
 
 Change them in the menu, or with `/set`, like `/set limit.messages 20`. You don't have to restart.
+
+They are saved in `config/settings.json`. You can edit that file too: the menu and the file always stay the same, also while the
+bot is running. If you make a mistake in the file, the bot keeps the old settings and tells you in the logs.
 
 <details>
 <summary><b>Bot</b></summary>
@@ -216,6 +232,7 @@ Change them in the menu, or with `/set`, like `/set limit.messages 20`. You don'
 | `chat.groups` | `mention` | `mention`, `all` or `off` |
 | `chat.memory` | `on` | Remember conversations |
 | `chat.memoryMessages` | `20` | How many messages to remember |
+| `chat.userOptions` | `on` | Let users use `/memory`, `/language`, `/length`, `/name` and `/about` |
 | `chat.quote` | `off` | Quote the question in private chats |
 | `chat.typing` | `on` | Show "typing..." |
 | `chat.read` | `on` | Send read receipts |
@@ -229,6 +246,7 @@ The switches are in the table under [Files](#files).
 
 | Setting | Default | |
 |---|---|---|
+| `files.pollReply` | `vote` | `vote`, `text` or `both`. With `both` the bot also gives a reason |
 | `files.maxMb` | `20` | Biggest file in MB |
 | `files.maxSeconds` | `120` | Longest audio or video in seconds |
 | `files.maxCharacters` | `12000` | How much of a document is read |

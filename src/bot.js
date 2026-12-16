@@ -20,6 +20,8 @@ export class Bot extends EventEmitter {
     this.limiter = new RateLimiter();
     this.handled = new Set();
     this.recentMedia = new Map();
+    this.polls = new Map();
+    this.lastQuestions = new Map();
     this.queue = Promise.resolve();
     this.waiting = 0;
     this.answered = 0;
@@ -55,18 +57,54 @@ export class Bot extends EventEmitter {
     return value;
   }
 
+  async settingsReloaded(changed, previous) {
+    const keys = changed.filter(key => key === 'ai.model' || key === 'ai.host');
+    if (!keys.length) return;
+    try {
+      await this.ollama.refresh();
+    } catch (error) {
+      for (const key of keys) this.settings.set(key, previous[key]);
+      throw error;
+    }
+  }
+
   forget(chat) {
     this.memory.clear(chat);
     this.recentMedia.delete(chat);
+    this.lastQuestions.delete(chat);
+  }
+
+  forgetPerson(person) {
+    if (person.lid) this.forget(`${person.lid}@lid`);
+    if (person.number) this.forget(`${person.number}@s.whatsapp.net`);
+    this.people.forget(person);
+  }
+
+  options(person) {
+    return this.settings.get('chat.userOptions') ? person.options ?? {} : {};
+  }
+
+  usesMemory(person) {
+    return this.settings.get('chat.memory') && this.options(person).memory !== false;
+  }
+
+  async retry(msg, person) {
+    const last = this.lastQuestions.get(msg.chat);
+    if (!last || last.person !== person) return false;
+    this.memory.dropFrom(msg.chat, last.msg.id);
+    await this.ask(last.msg, person);
+    return true;
   }
 
   forgetAll() {
     this.memory.clearAll();
     this.recentMedia.clear();
+    this.lastQuestions.clear();
   }
 
   async handle(msg) {
     if (this.isOld(msg)) return;
+    if (msg.poll) this.keepPoll(msg);
     const command = parseCommand(msg.text, this.settings.get('bot.prefix'));
     if (!this.isForBot(msg, command)) return;
 
@@ -105,6 +143,11 @@ export class Bot extends EventEmitter {
     this.handled.add(msg.id);
     if (this.handled.size > 1000) this.handled.delete(this.handled.values().next().value);
     return false;
+  }
+
+  keepPoll(msg) {
+    this.polls.set(msg.id, msg);
+    if (this.polls.size > 200) this.polls.delete(this.polls.keys().next().value);
   }
 
   isForBot(msg, command) {
@@ -175,12 +218,16 @@ export class Bot extends EventEmitter {
     const timer = setInterval(showTyping, 8000);
     const started = Date.now();
     this.emit('thinking', person);
+    this.lastQuestions.delete(msg.chat);
+    this.lastQuestions.set(msg.chat, { msg, person });
+    if (this.lastQuestions.size > 200) this.lastQuestions.delete(this.lastQuestions.keys().next().value);
     try {
       const question = await this.buildQuestion(msg, person);
-      const reply = await this.ollama.chat(this.buildMessages(msg, person, question));
-      const text = toWhatsApp(reply) || "I don't have an answer to that.";
-      await this.reply(msg, text);
-      this.remember(msg, question, text);
+      const voted = msg.poll && (msg.mustVote || this.settings.get('files.pollReply') !== 'text')
+        ? await this.vote(msg, person, question)
+        : null;
+      const text = voted ?? await this.answerWithText(msg, person, question);
+      if (this.usesMemory(person)) this.remember(msg, question, text);
       this.answered += 1;
       this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
     } catch (error) {
@@ -191,6 +238,39 @@ export class Bot extends EventEmitter {
       if (typing) this.whatsapp.typing(msg.chat, false);
       this.emit('done');
     }
+  }
+
+  async answerWithText(msg, person, question) {
+    const reply = await this.ollama.chat(this.buildMessages(msg, person, question));
+    const text = toWhatsApp(reply) || "I don't have an answer to that.";
+    await this.reply(msg, text);
+    return text;
+  }
+
+  async vote(msg, person, question) {
+    const { options } = msg.poll;
+    const explain = this.settings.get('files.pollReply') === 'both';
+    const content = `${question.content}\n\nVote on this poll. Pick the one option you like best.${explain ? ' Give a short reason.' : ''}`;
+    const format = {
+      type: 'object',
+      properties: {
+        option: { type: 'string', enum: options },
+        ...(explain ? { reason: { type: 'string' } } : {}),
+      },
+      required: explain ? ['option', 'reason'] : ['option'],
+    };
+    let answer;
+    try {
+      answer = JSON.parse(await this.ollama.chat(this.buildMessages(msg, person, { ...question, content }), format));
+      if (!options.includes(answer.option)) throw new Error('The model did not pick an option.');
+      await this.whatsapp.vote(msg.raw, [answer.option]);
+    } catch (error) {
+      this.emit('problem', `Could not vote: ${error.message}`);
+      return null;
+    }
+    const reason = explain ? toWhatsApp(String(answer.reason ?? '')) : '';
+    if (reason) await this.reply(msg, reason);
+    return [`[Voted: ${answer.option}]`, reason].filter(Boolean).join('\n');
   }
 
   async buildQuestion(msg, person) {
@@ -222,9 +302,10 @@ export class Bot extends EventEmitter {
         bot: this.settings.get('bot.name'),
         user: person.name,
         chat: msg.isGroup ? 'group chat' : 'private chat',
+        options: this.options(person),
       }),
     }];
-    if (this.settings.get('chat.memory')) {
+    if (msg.isGroup ? this.settings.get('chat.memory') : this.usesMemory(person)) {
       const media = this.recentMedia.get(msg.chat);
       const reuse = media && !question.attachments.length && Date.now() - media.at < MEDIA_MEMORY;
       for (const { id, role, content } of this.memory.get(msg.chat, this.settings.get('chat.memoryMessages'))) {
@@ -240,7 +321,6 @@ export class Bot extends EventEmitter {
   }
 
   remember(msg, question, text) {
-    if (!this.settings.get('chat.memory')) return;
     this.memory.add(msg.chat, [
       { id: msg.id, role: 'user', content: question.content, time: msg.time },
       { role: 'assistant', content: text, time: Date.now() },

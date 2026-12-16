@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,6 +66,27 @@ test('settings are checked and saved', () => {
   assert.throws(() => parseSetting('limit.messages', '1.5'));
   assert.throws(() => parseSetting('bot.prefix', 'a'));
   assert.equal(parseSetting('whatsapp.pairingNumber', ''), '');
+});
+
+test('changes in the settings file are picked up', async () => {
+  const file = tempFile('settings.json');
+  const settings = new Settings(file);
+  settings.save();
+  settings.watch(20);
+  const edit = changes => fs.writeFileSync(file, JSON.stringify({ ...settings.values, ...changes }));
+  try {
+    let event = once(settings, 'reload');
+    edit({ 'limit.messages': 3 });
+    assert.deepEqual((await event)[0], ['limit.messages']);
+    assert.equal(settings.get('limit.messages'), 3);
+
+    event = once(settings, 'problem');
+    edit({ 'limit.messages': 'many' });
+    assert.match((await event)[0], /limit\.messages/);
+    assert.equal(settings.get('limit.messages'), 3);
+  } finally {
+    fs.unwatchFile(file);
+  }
 });
 
 test('custom prompt and rules', () => {

@@ -22,6 +22,7 @@ export const SCHEMA = {
   'chat.groups': { group: 'Chats', label: 'Reply in groups', type: 'choice', options: ['mention', 'all', 'off'], default: 'mention' },
   'chat.memory': { group: 'Chats', label: 'Remember conversations', type: 'switch', default: true },
   'chat.memoryMessages': { group: 'Chats', label: 'Messages to remember', type: 'integer', default: 20, min: 2, max: 500 },
+  'chat.userOptions': { group: 'Chats', label: 'Let users set their own options', type: 'switch', default: true },
   'chat.quote': { group: 'Chats', label: 'Quote the question in private chats', type: 'switch', default: false },
   'chat.typing': { group: 'Chats', label: 'Show "typing..."', type: 'switch', default: true },
   'chat.read': { group: 'Chats', label: 'Send read receipts', type: 'switch', default: true },
@@ -33,6 +34,7 @@ export const SCHEMA = {
   'files.videos': { group: 'Files', label: 'Videos and GIFs', type: 'switch', default: true },
   'files.documents': { group: 'Files', label: 'Documents', type: 'switch', default: true },
   'files.polls': { group: 'Files', label: 'Polls', type: 'switch', default: true },
+  'files.pollReply': { group: 'Files', label: 'Answer polls with', type: 'choice', options: ['vote', 'text', 'both'], default: 'vote' },
   'files.locations': { group: 'Files', label: 'Locations', type: 'switch', default: true },
   'files.contacts': { group: 'Files', label: 'Contacts', type: 'switch', default: true },
   'files.events': { group: 'Files', label: 'Events', type: 'switch', default: true },
@@ -95,19 +97,43 @@ export class Settings extends EventEmitter {
     super();
     this.file = file;
     this.isNew = !fs.existsSync(file);
-    this.values = {};
-    const saved = readJson(file, {});
+    this.values = this.read();
+  }
+
+  read() {
+    const saved = readJson(this.file, {});
+    const values = {};
     for (const [key, rule] of Object.entries(SCHEMA)) {
-      if (!(key in saved)) {
-        this.values[key] = rule.default;
-        continue;
-      }
       try {
-        this.values[key] = parseSetting(key, saved[key]);
+        values[key] = key in saved ? parseSetting(key, saved[key]) : rule.default;
       } catch (error) {
-        throw new Error(`${file}: "${key}" is wrong. ${error.message}`);
+        throw new Error(`${this.file}: "${key}" is wrong. ${error.message}`);
       }
     }
+    return values;
+  }
+
+  reload() {
+    if (!fs.existsSync(this.file)) {
+      this.save();
+      return;
+    }
+    const previous = this.values;
+    const next = this.read();
+    const changed = Object.keys(next).filter(key => next[key] !== previous[key]);
+    if (!changed.length) return;
+    this.values = next;
+    this.emit('reload', changed, previous);
+  }
+
+  watch(interval = 500) {
+    fs.watchFile(this.file, { interval, persistent: false }, () => {
+      try {
+        this.reload();
+      } catch (error) {
+        this.emit('problem', error.message);
+      }
+    });
   }
 
   get(key) {
@@ -119,7 +145,6 @@ export class Settings extends EventEmitter {
     const value = parseSetting(key, input);
     this.values[key] = value;
     this.save();
-    this.emit('change', key, value);
     return value;
   }
 

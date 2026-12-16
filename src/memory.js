@@ -19,6 +19,12 @@ export class Memory {
     writeJson(this.file(chat), [...readJson(this.file(chat), []), ...messages].slice(-limit));
   }
 
+  dropFrom(chat, id) {
+    const messages = readJson(this.file(chat), []);
+    const index = messages.findIndex(message => message.id === id);
+    if (index !== -1) writeJson(this.file(chat), messages.slice(0, index));
+  }
+
   clear(chat) {
     fs.rmSync(this.file(chat), { force: true });
   }

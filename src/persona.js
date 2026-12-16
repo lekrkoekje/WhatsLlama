@@ -3,6 +3,7 @@ import path from 'node:path';
 import { writeText } from './files.js';
 
 const BULLET = /^\s*(?:[-*]|\d+[.)])\s+/;
+const LENGTHS = { short: 'Keep answers very short.', long: 'Give long, detailed answers.' };
 const oneLine = (text, max) => String(text ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, max);
 
 export class Persona {
@@ -55,7 +56,7 @@ export class Persona {
     writeText(this.files.rules, rules.map(rule => `- ${rule}\n`).join(''));
   }
 
-  build({ bot, user, chat, now = new Date() }) {
+  build({ bot, user, chat, options = {}, now = new Date() }) {
     const values = {
       bot,
       user: oneLine(user, 40) || 'someone',
@@ -65,6 +66,12 @@ export class Persona {
     };
     const prompt = this.prompt.replace(/\{(bot|user|chat|date|time)\}/g, (_, key) => values[key]);
     const rules = this.rules.map((rule, i) => `${i + 1}. ${rule}`).join('\n');
-    return [prompt, rules && `Always follow these rules:\n${rules}`].filter(Boolean).join('\n\n');
+    const wishes = [
+      options.name && `Call them ${oneLine(options.name, 40)}.`,
+      options.language && `Answer in ${oneLine(options.language, 30)}.`,
+      LENGTHS[options.length],
+      options.about && `About them, in their own words: "${oneLine(options.about, 300)}"`,
+    ].filter(Boolean).map(wish => `- ${wish}`).join('\n');
+    return [prompt, wishes && `What this user wants, as long as it fits everything else you were told:\n${wishes}`, rules && `Always follow these rules:\n${rules}`].filter(Boolean).join('\n\n');
   }
 }
