@@ -96,19 +96,43 @@ export class Settings extends EventEmitter {
     super();
     this.file = file;
     this.isNew = !fs.existsSync(file);
-    this.values = {};
-    const saved = readJson(file, {});
+    this.values = this.read();
+  }
+
+  read() {
+    const saved = readJson(this.file, {});
+    const values = {};
     for (const [key, rule] of Object.entries(SCHEMA)) {
-      if (!(key in saved)) {
-        this.values[key] = rule.default;
-        continue;
-      }
       try {
-        this.values[key] = parseSetting(key, saved[key]);
+        values[key] = key in saved ? parseSetting(key, saved[key]) : rule.default;
       } catch (error) {
-        throw new Error(`${file}: "${key}" is wrong. ${error.message}`);
+        throw new Error(`${this.file}: "${key}" is wrong. ${error.message}`);
       }
     }
+    return values;
+  }
+
+  reload() {
+    if (!fs.existsSync(this.file)) {
+      this.save();
+      return;
+    }
+    const previous = this.values;
+    const next = this.read();
+    const changed = Object.keys(next).filter(key => next[key] !== previous[key]);
+    if (!changed.length) return;
+    this.values = next;
+    this.emit('reload', changed, previous);
+  }
+
+  watch(interval = 500) {
+    fs.watchFile(this.file, { interval, persistent: false }, () => {
+      try {
+        this.reload();
+      } catch (error) {
+        this.emit('problem', error.message);
+      }
+    });
   }
 
   get(key) {
@@ -120,7 +144,6 @@ export class Settings extends EventEmitter {
     const value = parseSetting(key, input);
     this.values[key] = value;
     this.save();
-    this.emit('change', key, value);
     return value;
   }
 

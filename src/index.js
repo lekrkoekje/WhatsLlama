@@ -6,7 +6,7 @@ import { Ollama } from './ollama.js';
 import { paths } from './paths.js';
 import { People, describe } from './people.js';
 import { Persona } from './persona.js';
-import { Settings } from './settings.js';
+import { Settings, showSetting } from './settings.js';
 import { banner, green } from './terminal/ascii.js';
 import { Menu, pullProgress } from './terminal/menu.js';
 import { Screen } from './terminal/screen.js';
@@ -30,6 +30,13 @@ function connectEvents(bot, whatsapp, menu) {
   const set = values => Object.assign(link, { qr: null, code: null, text: '' }, values);
   const name = person => chalk.bold(clean(person.name) || describe(person));
   const showText = text => (settings.get('bot.showMessages') ? shorten(clean(text), 200) : chalk.gray('(hidden)'));
+
+  settings.on('problem', text => bot.emit('problem', text));
+  settings.on('reload', (changed, previous) => {
+    for (const key of changed) screen.log(`${key} = ${showSetting(settings.get(key))} ${chalk.gray('(settings.json)')}`);
+    bot.settingsReloaded(changed, previous).catch(error => bot.emit('problem', error.message));
+  });
+  settings.watch();
 
   whatsapp.on('message', message => {
     bot.handle(message).catch(error => bot.emit('problem', error.message));
