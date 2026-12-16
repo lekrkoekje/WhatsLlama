@@ -183,6 +183,9 @@ Scanned PDFs without text don't work, and poll votes are forgotten when the bot 
 
 Change them in the menu, or with `/set`, like `/set limit.messages 20`. You don't have to restart.
 
+They are saved in `config/settings.json`. You can edit that file too: the menu and the file always stay the same, also while the
+bot is running. If you make a mistake in the file, the bot keeps the old settings and tells you in the logs.
+
 <details>
 <summary><b>Bot</b></summary>
 

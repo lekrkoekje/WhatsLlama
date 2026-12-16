@@ -56,6 +56,17 @@ export class Bot extends EventEmitter {
     return value;
   }
 
+  async settingsReloaded(changed, previous) {
+    const keys = changed.filter(key => key === 'ai.model' || key === 'ai.host');
+    if (!keys.length) return;
+    try {
+      await this.ollama.refresh();
+    } catch (error) {
+      for (const key of keys) this.settings.set(key, previous[key]);
+      throw error;
+    }
+  }
+
   forget(chat) {
     this.memory.clear(chat);
     this.recentMedia.delete(chat);
