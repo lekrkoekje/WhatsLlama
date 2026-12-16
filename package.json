@@ -4,7 +4,9 @@
   "private": true,
   "description": "Run your own AI chatbot on WhatsApp with a local model",
   "type": "module",
+  "main": "src/index.js",
   "scripts": {
+    "start": "node src/index.js",
     "test": "node --test"
   },
   "engines": {
