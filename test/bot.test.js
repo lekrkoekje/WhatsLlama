@@ -137,6 +137,15 @@ test('votes on polls', async () => {
   assert.equal(await say(USER, poll), '*hi*');
 });
 
+test('votes in a group with /vote', async () => {
+  const poll = message(USER, { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } }, { group: true });
+  await bot.handle(poll);
+  assert.equal(sent.length, 0);
+  await say(USER, { extendedTextMessage: { text: '/vote', contextInfo: { stanzaId: poll.id, participant: `${USER}@s.whatsapp.net`, quotedMessage: poll.raw.message } } }, { group: true });
+  assert.deepEqual(sent, [{ chat: '5@g.us', vote: ['No'] }]);
+  assert.match(await say(USER, '/vote', { group: true }), /Reply to a poll/);
+});
+
 test('a vote can be read by the maker of the poll', async () => {
   const secret = randomBytes(32);
   for (const [participant, voter] of [['77@lid', '1000:3@lid'], ['31@s.whatsapp.net', '12025550100:3@s.whatsapp.net']]) {
