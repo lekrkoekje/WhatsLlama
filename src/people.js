@@ -44,7 +44,7 @@ export class People {
   create() {
     const person = {
       id: randomUUID(), number: null, lid: null, name: null,
-      admin: false, allowed: false, ban: null, messages: 0, lastSeen: null,
+      admin: false, allowed: false, ban: null, options: {}, messages: 0, lastSeen: null,
     };
     this.list.push(person);
     return person;
@@ -54,6 +54,7 @@ export class People {
     for (const key of ['number', 'lid', 'name']) person[key] ??= other[key];
     person.admin ||= other.admin;
     person.allowed ||= other.allowed;
+    person.options = { ...other.options, ...person.options };
     person.messages += other.messages;
     if (banEnd(other.ban) > banEnd(person.ban)) person.ban = other.ban;
     this.list.splice(this.list.indexOf(other), 1);
@@ -108,6 +109,19 @@ export class People {
 
   setAllowed(person, value) {
     person.allowed = value;
+    this.save();
+  }
+
+  setOption(person, key, value) {
+    person.options = { ...person.options, [key]: value };
+    if (value === null) delete person.options[key];
+    this.save();
+  }
+
+  forget(person) {
+    person.options = {};
+    person.name = null;
+    person.messages = 0;
     this.save();
   }
 

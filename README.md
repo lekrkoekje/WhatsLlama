@@ -112,6 +112,15 @@ You can use these in the prompt:
 |---|---|
 | `/help` | Show the commands |
 | `/reset` | Forget this conversation. In groups only for admins |
+| `/retry` | Answer your last message again |
+| `/memory [on \| off]` | Let the bot remember what you say, or not |
+| `/language [language \| reset]` | Always get answers in one language |
+| `/length [short \| normal \| long]` | How long the answers are |
+| `/name [name \| reset]` | What the bot calls you |
+| `/about [text \| reset]` | Something the bot should keep in mind about you |
+| `/model` | Show which model the bot uses |
+| `/export` | Get your conversation as a file |
+| `/forgetme` | Delete your private chat and options |
 | `/poll Pizza? \| Yes \| No` | Make a poll |
 | `/vote` | Let the bot vote on the poll you reply to |
 | `/results` | Show the votes of the last poll, or the one you reply to |
@@ -223,6 +232,7 @@ bot is running. If you make a mistake in the file, the bot keeps the old setting
 | `chat.groups` | `mention` | `mention`, `all` or `off` |
 | `chat.memory` | `on` | Remember conversations |
 | `chat.memoryMessages` | `20` | How many messages to remember |
+| `chat.userOptions` | `on` | Let users use `/memory`, `/language`, `/length`, `/name` and `/about` |
 | `chat.quote` | `off` | Quote the question in private chats |
 | `chat.typing` | `on` | Show "typing..." |
 | `chat.read` | `on` | Send read receipts |
