@@ -22,6 +22,7 @@ export const SCHEMA = {
   'chat.groups': { group: 'Chats', label: 'Reply in groups', type: 'choice', options: ['mention', 'all', 'off'], default: 'mention' },
   'chat.memory': { group: 'Chats', label: 'Remember conversations', type: 'switch', default: true },
   'chat.memoryMessages': { group: 'Chats', label: 'Messages to remember', type: 'integer', default: 20, min: 2, max: 500 },
+  'chat.userOptions': { group: 'Chats', label: 'Let users set their own options', type: 'switch', default: true },
   'chat.quote': { group: 'Chats', label: 'Quote the question in private chats', type: 'switch', default: false },
   'chat.typing': { group: 'Chats', label: 'Show "typing..."', type: 'switch', default: true },
   'chat.read': { group: 'Chats', label: 'Send read receipts', type: 'switch', default: true },
