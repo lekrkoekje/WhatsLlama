@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import chalk from 'chalk';
 import { formatDuration, parseDuration } from '../duration.js';
 import { clean, shorten, wrap } from '../format.js';
@@ -41,7 +42,7 @@ export class Menu {
     const state = { online: paused ? chalk.yellow('Paused') : green('Online'), link: chalk.yellow('Not linked') }[this.link.state]
       ?? chalk.yellow(this.link.text || 'Connecting');
     const lines = [
-      `${state}  ${chalk.gray(`${model}   up ${formatDuration(uptime)}`)}`,
+      `${chalk.bold(clean(this.bot.settings.get('bot.name')))}  ${state}  ${chalk.gray(`${model}   up ${formatDuration(uptime)}`)}`,
       chalk.gray(`${users} ${users === 1 ? 'user' : 'users'}   ${banned} banned   ${answered} answered   ${waiting} waiting`),
     ];
     if (this.activity) lines.push(`${green(this.screen.frame)} ${this.activity}`);
@@ -57,6 +58,7 @@ export class Menu {
         index,
         back: 'quit',
         items: () => [
+          { label: 'Bot profile', run: () => this.profile() },
           { label: 'Settings', run: () => this.settings() },
           { label: 'Prompt and rules', run: () => this.persona() },
           { label: 'Users', run: () => this.users() },
@@ -99,6 +101,38 @@ export class Menu {
       },
       key: (_, key) => { if (key.name === 'escape') close(); },
     }));
+  }
+
+  async profile() {
+    const { settings } = this.bot;
+    let index = 0;
+    for (;;) {
+      const choice = await select(this.screen, {
+        title: 'Bot profile',
+        info: [chalk.gray('Changes are also made on the WhatsApp account of the bot.')],
+        index,
+        items: () => [
+          { label: 'Name', value: settings.get('bot.name'), run: () => this.editSetting('bot.name') },
+          { label: 'About', value: showSetting(settings.get('bot.about')), run: () => this.editSetting('bot.about') },
+          { label: 'Profile picture', run: () => this.picture() },
+        ],
+      });
+      if (!choice) return;
+      index = choice.index;
+      await this.attempt(choice.run);
+    }
+  }
+
+  async picture() {
+    const text = await input(this.screen, {
+      title: 'Profile picture',
+      info: ['The path of an image on this PC. You can also drag the file into this window.'],
+      check: value => (fs.existsSync(value.replace(/^["']|["']$/g, '')) ? null : 'That file does not exist.'),
+    });
+    if (!text) return;
+    await working(this.screen, 'Saving the picture', () => this.bot.setPicture(text.replace(/^["']|["']$/g, '')));
+    const when = this.link.state === 'online' ? 'The picture is changed.' : 'The picture changes as soon as the bot is connected. Keep it running until then.';
+    await notice(this.screen, 'Profile picture', when);
   }
 
   async settings() {

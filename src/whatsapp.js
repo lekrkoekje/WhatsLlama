@@ -49,6 +49,7 @@ export class WhatsApp extends EventEmitter {
     this.attempts = 0;
     this.sent = new Map();
     this.votes = new Map();
+    this.profile = new Map();
   }
 
   async start() {
@@ -90,6 +91,7 @@ export class WhatsApp extends EventEmitter {
       this.attempts = 0;
       this.me = identify(this.socket.user.id, this.socket.user.lid, this.socket.user.phoneNumber);
       this.emit('open');
+      await this.saveProfile();
     }
 
     if (connection === 'close') {
@@ -127,6 +129,27 @@ export class WhatsApp extends EventEmitter {
     } else if (!this.pairingRequested) {
       this.pairingRequested = true;
       this.emit('pairing', await this.socket.requestPairingCode(number));
+    }
+  }
+
+  async updateProfile(key, value) {
+    this.profile.set(key, value);
+    if (this.online) await this.saveProfile();
+  }
+
+  async saveProfile() {
+    const updates = {
+      name: value => this.socket.updateProfileName(value),
+      about: value => this.socket.updateProfileStatus(value),
+      picture: value => this.socket.updateProfilePicture(jidNormalizedUser(this.socket.user.id), value),
+    };
+    for (const [key, value] of [...this.profile]) {
+      this.profile.delete(key);
+      try {
+        await updates[key](value);
+      } catch (error) {
+        throw new Error(`Could not change the ${key} on WhatsApp: ${error.message}`);
+      }
     }
   }
 
