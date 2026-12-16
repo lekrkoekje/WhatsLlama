@@ -18,6 +18,8 @@
 [Install](#install) · [Name](#name-and-picture) · [Models](#models) · [Prompt and rules](#prompt-and-rules) · [Commands](#commands) · [Bans](#bans) ·
 [Files](#files) · [Settings](#settings) · [Problems](#problems)
 
+<img src="docs/menu.png" alt="The main menu" width="800">
+
 </div>
 
 <br>
@@ -36,6 +38,13 @@ people can chat with it. You manage everything from the menu, or from WhatsApp i
 | 🚦 **Limits** | Rate limit, allowlist and a queue |
 | 👥 **Groups** | Answers when someone mentions it or replies to it |
 | 🏠 **Local** | The model runs on your PC and chats are only saved there |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Prompt and rules](docs/prompt.png) **Prompt and rules** | ![Files](docs/files.png) **Files**, every type can be turned on or off |
+| ![Users](docs/users.png) **Users** | ![Bans](docs/bans.png) **Bans** |
 
 ## Install
 
@@ -84,6 +93,8 @@ The bot asks which model to use every time it starts. Press Esc to keep the last
 `/set ai.askModel off`.
 
 **Show all Ollama models** gets the full list from [ollama.com](https://ollama.com/library), sorted by what a model can do:
+
+<img src="docs/models.png" alt="The model list" width="600">
 
 | | |
 |---|---|
