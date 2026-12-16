@@ -139,7 +139,7 @@ export const COMMANDS = {
     about: 'get this conversation as a file',
     async run({ bot, msg }) {
       if (msg.isGroup) throw new CommandError('Use this in a private chat with me.');
-      const messages = bot.memory.get(msg.chat, bot.settings.get('chat.memoryMessages'));
+      const messages = bot.memory.get(msg.chat);
       if (!messages.length) throw new CommandError('I have nothing saved from this chat.');
       const text = messages.map(({ role, content, time }) =>
         `[${new Date(time).toLocaleString('en-GB')}] ${role === 'user' ? 'You' : bot.settings.get('bot.name')}: ${content}`).join('\n\n');
@@ -203,6 +203,7 @@ export const COMMANDS = {
         `Answer length: ${person.options?.length ?? 'normal'}`,
         `Call me: ${person.options?.name ?? '-'}`,
         `About: ${person.options?.about ?? '-'}`,
+        ...(bot.usesMemory(person) ? ['', 'Our chat is saved, and the owner of the bot can read it.'] : []),
       ].join('\n');
     },
   },

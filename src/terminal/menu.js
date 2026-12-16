@@ -7,7 +7,7 @@ import { describeAbilities, fetchModels, fetchVersions, groupModels } from '../l
 import { banText, describe, parseTarget } from '../people.js';
 import { GROUPS, SCHEMA, parseSetting, showSetting } from '../settings.js';
 import { banner, green } from './ascii.js';
-import { confirm, input, logs, notice, select, working } from './widgets.js';
+import { confirm, input, logs, notice, reader, select, working } from './widgets.js';
 
 const WHO = ['A number with country code, like +12025550123.'];
 const label = person => {
@@ -387,6 +387,8 @@ export class Menu {
         info: () => [chalk.gray(this.describeFlags(person))],
         index,
         items: () => [
+          { label: 'Read chat', run: () => this.readChat(person) },
+          { label: 'Forget chat', run: () => this.forgetChat(person) },
           people.activeBan(person)
             ? { label: 'Unban', run: () => people.unban(person) }
             : { label: 'Ban', run: () => this.ban(person) },
@@ -398,6 +400,25 @@ export class Menu {
       index = choice.index;
       await this.attempt(choice.run);
     }
+  }
+
+  readChat(person) {
+    const messages = this.bot.chatOf(person);
+    const lines = columns => messages.flatMap(({ role, content, time, group }) => {
+      const who = role === 'user' ? green.bold(clean(person.name) || describe(person)) : chalk.cyan.bold(clean(this.bot.settings.get('bot.name')));
+      const when = new Date(time).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+      return [
+        `${who} ${chalk.gray(`${when}${group ? ', in a group' : ''}`)}`,
+        ...content.split('\n').flatMap(line => wrap(clean(line), columns - 3)).map(line => `  ${line}`),
+        '',
+      ];
+    });
+    return reader(this.screen, { title: `Chat with ${label(person)}`, lines, empty: 'No saved messages. Memory can be off for this user.' });
+  }
+
+  async forgetChat(person) {
+    if (!await confirm(this.screen, `Forget the private chat with ${label(person)}?`)) return;
+    for (const chat of this.bot.privateChats(person)) this.bot.forget(chat);
   }
 
   async ban(person) {

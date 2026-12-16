@@ -168,6 +168,17 @@ test('retry, export and forgetme', async () => {
   assert.doesNotMatch(asked[3][0].content, /tea/);
 });
 
+test('the chat of a user can be read back', async () => {
+  await say(ADMIN, '/set chat.memoryMessages 2');
+  await say(USER, 'one');
+  await say(USER, 'two');
+  await say(USER, 'three', { group: true, mention: true });
+  const person = bot.people.find({ number: USER });
+  assert.deepEqual(bot.chatOf(person).filter(m => m.role === 'user').map(m => [m.content, Boolean(m.group)]), [['one', false], ['two', false], ['Sam: three', true]]);
+  assert.equal(asked[1].length, 4);
+  assert.equal(bot.chatOf(bot.people.find({ number: ADMIN })).length, 0);
+});
+
 test('votes on polls', async () => {
   const poll = { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } };
   await say(USER, poll);
