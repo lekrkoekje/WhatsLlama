@@ -83,9 +83,18 @@ export class Bot extends EventEmitter {
     this.lastQuestions.delete(chat);
   }
 
+  privateChats(person) {
+    return [person.lid && `${person.lid}@lid`, person.number && `${person.number}@s.whatsapp.net`].filter(Boolean);
+  }
+
+  chatOf(person) {
+    const messages = this.privateChats(person).flatMap(chat => this.memory.get(chat));
+    const inGroups = this.memory.groupMessages(person.id).map(message => ({ ...message, group: true }));
+    return [...messages, ...inGroups].sort((a, b) => a.time - b.time);
+  }
+
   forgetPerson(person) {
-    if (person.lid) this.forget(`${person.lid}@lid`);
-    if (person.number) this.forget(`${person.number}@s.whatsapp.net`);
+    for (const chat of this.privateChats(person)) this.forget(chat);
     this.people.forget(person);
   }
 
@@ -236,7 +245,7 @@ export class Bot extends EventEmitter {
         ? await this.vote(msg, person, question)
         : null;
       const text = voted ?? await this.answerWithText(msg, person, question);
-      if (this.usesMemory(person)) this.remember(msg, question, text);
+      if (this.usesMemory(person)) this.remember(msg, person, question, text);
       this.answered += 1;
       this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
     } catch (error) {
@@ -329,11 +338,11 @@ export class Bot extends EventEmitter {
     return messages;
   }
 
-  remember(msg, question, text) {
+  remember(msg, person, question, text) {
     this.memory.add(msg.chat, [
-      { id: msg.id, role: 'user', content: question.content, time: msg.time },
-      { role: 'assistant', content: text, time: Date.now() },
-    ], this.settings.get('chat.memoryMessages'));
+      { id: msg.id, person: person.id, role: 'user', content: question.content, time: msg.time },
+      { person: person.id, role: 'assistant', content: text, time: Date.now() },
+    ], Math.max(this.settings.get('chat.savedMessages'), this.settings.get('chat.memoryMessages')));
     for (const [chat, media] of this.recentMedia) if (Date.now() - media.at > MEDIA_MEMORY) this.recentMedia.delete(chat);
     if (question.attachments.length) this.recentMedia.set(msg.chat, { id: msg.id, attachments: question.attachments, at: Date.now() });
   }

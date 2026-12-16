@@ -152,16 +152,17 @@ export function notice(screen, title, text) {
   }));
 }
 
-export function logs(screen) {
+export function reader(screen, { title, lines: content, empty = 'Nothing here yet.' }) {
   return screen.show(close => {
     let offset = 0;
     return {
-      render(_, rows) {
+      render(columns, rows) {
+        const all = content(columns);
         const space = Math.max(1, rows - 4);
-        offset = Math.max(0, Math.min(offset, screen.logs.length - space));
-        const end = screen.logs.length - offset;
-        const lines = screen.logs.slice(Math.max(0, end - space), end);
-        return [...heading('Logs'), '', ...(lines.length ? lines : [chalk.gray('Nothing here yet.')]),
+        offset = Math.max(0, Math.min(offset, all.length - space));
+        const end = all.length - offset;
+        const lines = all.slice(Math.max(0, end - space), end);
+        return [...heading(title), '', ...(lines.length ? lines : [chalk.gray(empty)]),
           ...Array(space - Math.max(1, lines.length)).fill(''), '', chalk.gray('Arrows: scroll   Esc: back')];
       },
       key(_, key) {
@@ -174,6 +175,8 @@ export function logs(screen) {
     };
   });
 }
+
+export const logs = screen => reader(screen, { title: 'Logs', lines: () => screen.logs });
 
 export async function working(screen, text, work) {
   let status = text;

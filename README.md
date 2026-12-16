@@ -255,7 +255,8 @@ bot is running. If you make a mistake in the file, the bot keeps the old setting
 | `chat.private` | `on` | Answer in private chats |
 | `chat.groups` | `mention` | `mention`, `all` or `off` |
 | `chat.memory` | `on` | Remember conversations |
-| `chat.memoryMessages` | `20` | How many messages to remember |
+| `chat.memoryMessages` | `20` | How many messages the model gets to see |
+| `chat.savedMessages` | `500` | How many messages to save per chat |
 | `chat.userOptions` | `on` | Let users use `/memory`, `/language`, `/length`, `/name` and `/about` |
 | `chat.quote` | `off` | Quote the question in private chats |
 | `chat.typing` | `on` | Show "typing..." |
@@ -307,6 +308,9 @@ The switches are in the table under [Files](#files).
 | `data/` | Users, bans, chats and the WhatsApp login |
 
 Both stay on your PC and are ignored by git.
+
+Open **Users** in the menu and pick someone to read their chat with the bot. Let your users know that you can. Chats are not
+saved for users who turned memory off.
 
 > [!CAUTION]
 > Never share `data/auth`. With those files someone can use the WhatsApp of your bot.
