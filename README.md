@@ -315,6 +315,14 @@ saved for users who turned memory off.
 > [!CAUTION]
 > Never share `data/auth`. With those files someone can use the WhatsApp of your bot.
 
+## Reset
+
+Open **Reset** in the menu:
+
+- **Reset settings** puts all settings back to default. Users, bans, chats, the prompt and the rules stay.
+- **Reset everything** also deletes all of those and unlinks WhatsApp, like a new install. You have to type `RESET` first. Models you
+  downloaded stay in Ollama.
+
 ## Problems
 
 | Problem | Try this |
@@ -323,7 +331,7 @@ saved for users who turned memory off.
 | The QR code doesn't fit | Make the window taller or zoom out. Or fill in the number at **Settings > WhatsApp** and restart |
 | Answers are slow | Pick a smaller model or lower `ai.contextSize` |
 | No answer in a group | Mention the bot or reply to it, or set `chat.groups` to `all` |
-| Link another number | Stop the bot, delete `data/auth` and start again |
+| Link another number | Stop the bot, delete `data/auth` and start again. Or use [Reset everything](#reset) |
 
 Something else? [Open an issue](https://github.com/lekrkoekje/WhatsLlama/issues).
 
