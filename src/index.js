@@ -86,7 +86,7 @@ async function main() {
   if (settings.isNew) settings.save();
 
   await screen.load('Connecting to Ollama', () => ollama.models());
-  await prepareModel(settings, ollama);
+  if (!screen.interactive) await prepareModel(settings, ollama);
 
   const whatsapp = new WhatsApp({ settings, authDir: paths.auth, logFile: paths.baileysLog });
   const bot = new Bot({ settings, people, persona, memory, ollama, whatsapp });
@@ -107,6 +107,7 @@ async function main() {
 
   if (screen.interactive) {
     screen.open();
+    await menu.startModel();
     if (settings.isNew && !people.admins().length) await menu.setupAdmin();
   }
 

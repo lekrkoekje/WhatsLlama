@@ -49,9 +49,14 @@ export class Ollama {
     return (await this.models()).includes(withTag(name));
   }
 
+  async abilitiesOf(model) {
+    return (await (await this.request('/api/show', { model })).json()).capabilities ?? [];
+  }
+
   async refresh() {
-    const info = await (await this.request('/api/show', { model: this.model })).json();
-    this.abilities = new Set(info.capabilities ?? []);
+    const abilities = await this.abilitiesOf(this.model);
+    if (abilities.length && !abilities.includes('completion')) throw new Error(`${this.model} can't chat. Pick another model.`);
+    this.abilities = new Set(abilities);
   }
 
   can(ability) { return this.abilities.has(ability); }

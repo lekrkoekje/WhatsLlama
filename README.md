@@ -15,7 +15,7 @@
 [![Ollama](https://img.shields.io/badge/Ollama-000000?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.com)
 [![Baileys](https://img.shields.io/badge/Baileys-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://github.com/WhiskeySockets/Baileys)
 
-[Install](#install) · [Prompt and rules](#prompt-and-rules) · [Commands](#commands) · [Bans](#bans) ·
+[Install](#install) · [Models](#models) · [Prompt and rules](#prompt-and-rules) · [Commands](#commands) · [Bans](#bans) ·
 [Files](#files) · [Settings](#settings) · [Problems](#problems)
 
 </div>
@@ -67,11 +67,28 @@ On Windows you can also double-click `start.bat`.
 
 **3. Set it up**
 
-1. The default model, `gemma4:e4b`, is downloaded if you don't have it yet. It's about 6.6 GB.
+1. Pick a model. The default is `gemma4:e4b`, about 6.6 GB. It's downloaded if you don't have it yet.
 2. Add an admin if you want to manage the bot from WhatsApp too. Use your own number, like `+12025550123`. You can skip this and do it later under **Admins**.
 3. Scan the QR code with the phone of the bot: **WhatsApp > Settings > Linked devices > Link a device**.
 
 That's it. Send the bot a message.
+
+## Models
+
+The bot asks which model to use every time it starts. Press Esc to keep the last one, or turn the question off with
+`/set ai.askModel off`.
+
+**Show all Ollama models** gets the full list from [ollama.com](https://ollama.com/library), sorted by what a model can do:
+
+| | |
+|---|---|
+| **Image and audio understanding** | Can look at images and listen to voice messages |
+| **Image understanding** | Can look at images |
+| **Audio understanding** | Can listen to voice messages |
+| **Text only** | Only reads text and documents |
+
+Type to search. After picking a model you choose a version and see how big the download is. As a rule of thumb, the model should
+fit in the memory of your graphics card. Bigger ones work too, but slower.
 
 ## Prompt and rules
 
@@ -180,8 +197,8 @@ Always use a number with country code. If someone's number is hidden, use the ID
 
 Everything is on by default. Turn something off in the menu, or with `/set files.videos off`.
 
-Images and videos need a model with vision, voice messages need one with audio. `gemma4:e4b` has both. Run
-`ollama show <model>` to see what a model can do.
+Images and videos need a model with image understanding, voice messages need one with audio understanding. `gemma4:e4b` has
+both. See [Models](#models).
 
 The bot picks one option in every poll it gets in a private chat. In a group, reply to the poll with `/vote`. The poll has to be sent
 while the bot is online.
@@ -213,6 +230,7 @@ bot is running. If you make a mistake in the file, the bot keeps the old setting
 | Setting | Default | |
 |---|---|---|
 | `ai.model` | `gemma4:e4b` | Any installed Ollama model |
+| `ai.askModel` | `on` | Ask which model to use at startup |
 | `ai.host` | `http://127.0.0.1:11434` | Address of Ollama, terminal only |
 | `ai.temperature` | `0.7` | From 0 to 2, higher is more random |
 | `ai.contextSize` | `8192` | How much the model can read at once, in tokens |
