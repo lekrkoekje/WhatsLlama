@@ -5,6 +5,7 @@ import { readJson, writeJson } from './files.js';
 // terminalOnly settings can't be changed from WhatsApp.
 export const SCHEMA = {
   'bot.name': { group: 'Bot', label: 'Name', type: 'text', default: 'WhatsLlama', max: 40 },
+  'bot.about': { group: 'Bot', label: 'About text on WhatsApp', type: 'text', default: '', max: 139, pattern: /^.*$/, hint: 'one line of text' },
   'bot.prefix': { group: 'Bot', label: 'Command prefix', type: 'text', default: '/', max: 3, pattern: /^[^\s\w@+]+$/, hint: 'symbols only, like / or !' },
   'bot.paused': { group: 'Bot', label: 'Paused', type: 'switch', default: false },
   'bot.showMessages': { group: 'Bot', label: 'Show messages in terminal', type: 'switch', default: true },
@@ -108,7 +109,7 @@ export class Settings extends EventEmitter {
       try {
         values[key] = key in saved ? parseSetting(key, saved[key]) : rule.default;
       } catch (error) {
-        throw new Error(`${this.file}: "${key}" is wrong. ${error.message}`);
+        throw new Error(`settings.json: "${key}" is wrong. ${error.message}`);
       }
     }
     return values;

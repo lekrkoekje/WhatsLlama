@@ -6,6 +6,7 @@ import { RateLimiter } from './limiter.js';
 import { MediaError, kindSetting, prepareMedia, realKind } from './media.js';
 import { describe } from './people.js';
 
+const PROFILE = { 'bot.name': 'name', 'bot.about': 'about' };
 const MAX_AGE = 5 * 60_000;
 const MEDIA_MEMORY = 15 * 60_000;
 const NAMES = {
@@ -54,10 +55,18 @@ export class Bot extends EventEmitter {
         throw error;
       }
     }
+    if (PROFILE[key] && value !== previous) await this.whatsapp.updateProfile(PROFILE[key], value);
     return value;
   }
 
+  async setPicture(file) {
+    const { default: sharp } = await import('sharp');
+    const picture = await sharp(file).rotate().resize(640, 640, { fit: 'cover' }).flatten({ background: '#ffffff' }).jpeg().toBuffer();
+    await this.whatsapp.updateProfile('picture', picture);
+  }
+
   async settingsReloaded(changed, previous) {
+    for (const key of changed) if (PROFILE[key]) await this.whatsapp.updateProfile(PROFILE[key], this.settings.get(key));
     const keys = changed.filter(key => key === 'ai.model' || key === 'ai.host');
     if (!keys.length) return;
     try {

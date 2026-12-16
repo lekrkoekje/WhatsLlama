@@ -45,6 +45,7 @@ beforeEach(() => {
       send: async (chat, text) => { sent.push({ chat, text }); },
       sendPoll: async (chat, question, options) => { sent.push({ chat, question, options }); },
       vote: async (raw, options) => { sent.push({ chat: raw.key.remoteJid, vote: options }); },
+      updateProfile: async (key, value) => { sent.push({ [key]: value }); },
       typing: () => {},
       read: () => {},
     },
@@ -123,6 +124,14 @@ test('every message type can be turned off', async () => {
   assert.equal(await say(USER, { documentMessage: { mimetype: 'image/png', fileName: 'a.png' } }), 'Images are turned off.');
   await say(ADMIN, '/set files.text off');
   assert.equal(await say(USER, 'hello'), 'Text messages are turned off.');
+});
+
+test('a new name is used everywhere', async () => {
+  assert.equal(await say(ADMIN, '/set bot.name Lotje'), 'bot.name = Lotje');
+  assert.deepEqual(sent[0], { name: 'Lotje' });
+  await say(USER, 'hello');
+  assert.match(asked[0][0].content, /You are Lotje/);
+  assert.match(await say(USER, '/help'), /^\*Lotje\*/);
 });
 
 test('users have their own options', async () => {

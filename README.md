@@ -15,7 +15,7 @@
 [![Ollama](https://img.shields.io/badge/Ollama-000000?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.com)
 [![Baileys](https://img.shields.io/badge/Baileys-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://github.com/WhiskeySockets/Baileys)
 
-[Install](#install) · [Models](#models) · [Prompt and rules](#prompt-and-rules) · [Commands](#commands) · [Bans](#bans) ·
+[Install](#install) · [Name](#name-and-picture) · [Models](#models) · [Prompt and rules](#prompt-and-rules) · [Commands](#commands) · [Bans](#bans) ·
 [Files](#files) · [Settings](#settings) · [Problems](#problems)
 
 </div>
@@ -72,6 +72,11 @@ On Windows you can also double-click `start.bat`.
 3. Scan the QR code with the phone of the bot: **WhatsApp > Settings > Linked devices > Link a device**.
 
 That's it. Send the bot a message.
+
+## Name and picture
+
+Give the bot its own name, like Lotje, under **Bot profile** in the menu. The name, the about text and the picture are also changed
+on the WhatsApp account of the bot.
 
 ## Models
 
@@ -218,6 +223,7 @@ bot is running. If you make a mistake in the file, the bot keeps the old setting
 | Setting | Default | |
 |---|---|---|
 | `bot.name` | `WhatsLlama` | Name of the bot |
+| `bot.about` | empty | About text on WhatsApp |
 | `bot.prefix` | `/` | What commands start with |
 | `bot.paused` | `off` | Only answer admins |
 | `bot.showMessages` | `on` | Show messages in the terminal logs |
