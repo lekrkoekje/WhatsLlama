@@ -10,6 +10,7 @@ export const SCHEMA = {
   'bot.showMessages': { group: 'Bot', label: 'Show messages in terminal', type: 'switch', default: true },
 
   'ai.model': { group: 'AI', label: 'Model', type: 'text', default: 'gemma4:e4b', max: 200 },
+  'ai.askModel': { group: 'AI', label: 'Ask for a model at startup', type: 'switch', default: true },
   'ai.host': { group: 'AI', label: 'Ollama address', type: 'text', default: 'http://127.0.0.1:11434', max: 200, pattern: /^https?:\/\/\S+$/, hint: 'a http(s) address', terminalOnly: true },
   'ai.temperature': { group: 'AI', label: 'Temperature', type: 'number', default: 0.7, min: 0, max: 2 },
   'ai.contextSize': { group: 'AI', label: 'Context size (tokens)', type: 'integer', default: 8192, min: 1024, max: 1048576 },

@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import chalk from 'chalk';
 import { formatDuration, parseDuration } from '../duration.js';
-import { clean, shorten } from '../format.js';
+import { clean, shorten, wrap } from '../format.js';
+import { describeAbilities, fetchModels, fetchVersions, groupModels } from '../library.js';
 import { banText, describe, parseTarget } from '../people.js';
 import { GROUPS, SCHEMA, parseSetting, showSetting } from '../settings.js';
 import { banner, green } from './ascii.js';
@@ -152,29 +153,102 @@ export class Menu {
     return value === null ? null : this.bot.changeSetting(key, value);
   }
 
-  async chooseModel() {
-    const models = await this.bot.ollama.models();
-    const current = this.bot.settings.get('ai.model');
-    const choice = await select(this.screen, {
-      title: 'Model',
-      index: Math.max(0, models.indexOf(current)),
-      items: [...models.map(name => ({ label: name, name })), { label: 'Download another model' }],
-    });
-    if (!choice) return;
-    let { name } = choice;
-    if (!name) {
-      name = await input(this.screen, {
-        title: 'Download a model',
-        info: ['Find models on https://ollama.com/library'],
-        check: text => (/^\S+$/.test(text) ? null : 'Enter a model name, like gemma4:e4b.'),
-      });
-      if (!name) return;
-      await this.download(name);
+  async startModel() {
+    const { settings, ollama } = this.bot;
+    for (;;) {
+      const installed = await this.attempt(() => ollama.hasModel(settings.get('ai.model')));
+      if (settings.get('ai.askModel') || !installed) {
+        const done = await this.attempt(() => this.chooseModel({ back: installed ? `use ${settings.get('ai.model')}` : 'back' }));
+        if (done) return;
+      }
+      if (installed) {
+        const loaded = await this.attempt(async () => {
+          await this.useModel(settings.get('ai.model'));
+          return true;
+        });
+        if (loaded) return;
+        settings.set('ai.askModel', true);
+      }
     }
+  }
+
+  async chooseModel({ back = 'back' } = {}) {
+    const { ollama, settings } = this.bot;
+    for (;;) {
+      const current = settings.get('ai.model');
+      const installed = await working(this.screen, 'Looking up your models', async () => Promise.all(
+        (await ollama.models()).map(async name => ({ name, abilities: await ollama.abilitiesOf(name) })),
+      ));
+      const items = [
+        { heading: 'Installed' },
+        ...installed.map(({ name, abilities }) => ({ label: name, value: describeAbilities(abilities), name })),
+        ...(installed.some(({ name }) => name === current) ? [] : [{ label: current, value: 'not installed yet, will be downloaded', name: current }]),
+        { heading: '' },
+        { heading: 'More' },
+        { label: 'Show all Ollama models', action: 'library' },
+        { label: 'Enter a name', action: 'type' },
+      ];
+      const choice = await select(this.screen, {
+        title: 'Which model do you want to use?', back, items, index: Math.max(1, items.findIndex(item => item.name === current)),
+      });
+      if (!choice) return false;
+      const name = choice.name ?? await this.attempt(() => (choice.action === 'library' ? this.browseModels() : this.typeModel()));
+      if (name && await this.attempt(async () => {
+        await this.useModel(name);
+        return true;
+      })) return true;
+    }
+  }
+
+  async useModel(name) {
+    if (!await this.bot.ollama.hasModel(name)) await this.download(name);
     await working(this.screen, `Loading ${name}`, async () => {
       await this.bot.changeSetting('ai.model', name);
       await this.bot.ollama.load();
     });
+  }
+
+  typeModel() {
+    return input(this.screen, {
+      title: 'Enter a model name',
+      info: ['For example gemma4:e4b'],
+      check: text => (/^\S+$/.test(text) ? null : 'Enter a name without spaces.'),
+    });
+  }
+
+  async browseModels() {
+    const groups = groupModels(await working(this.screen, 'Getting all models from ollama.com', fetchModels));
+    const items = groups.flatMap(({ title, models, chat }, i) => [
+      ...(i ? [{ heading: '' }] : []),
+      { heading: title },
+      ...models.map(model => ({
+        label: model.name, value: [model.downloads.padStart(6), model.sizes.join(' ')].join('  '), model, title, chat,
+      })),
+    ]);
+    let index = 0;
+    for (;;) {
+      const choice = await select(this.screen, { title: 'All Ollama models', items, index, searchable: true });
+      if (!choice) return null;
+      index = items.findIndex(item => item.model === choice.model);
+      const { model, title, chat } = choice;
+      if (!chat) {
+        await notice(this.screen, model.name, `${title}\n\n${wrap(clean(model.about), this.screen.columns - 1).join('\n')}\n\n${chalk.yellow('The bot can not use this model.')}`);
+        continue;
+      }
+      const version = await this.attempt(() => this.chooseVersion(model));
+      if (version) return version;
+    }
+  }
+
+  async chooseVersion(model) {
+    const versions = await working(this.screen, `Looking up ${model.name}`, () => fetchVersions(model.name));
+    if (!versions.length) throw new Error(`${model.name} has no version that runs on your PC.`);
+    const choice = await select(this.screen, {
+      title: model.name,
+      info: () => [...wrap(clean(model.about), this.screen.columns - 1), '', `Understands: ${describeAbilities(model.abilities)}`].map(line => chalk.gray(line)),
+      items: versions.map(({ name, size }) => ({ label: name, value: size })),
+    });
+    return choice?.label ?? null;
   }
 
   download(name) {

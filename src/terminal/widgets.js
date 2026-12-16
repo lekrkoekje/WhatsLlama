@@ -4,37 +4,90 @@ import { green } from './ascii.js';
 const call = value => (typeof value === 'function' ? value() : value);
 const heading = title => (Array.isArray(title) ? title : [green.bold(title)]);
 
-export function select(screen, { title, info = [], items, index = 0, back = 'back' }) {
+const canSelect = item => item.heading === undefined;
+
+function search(list, query) {
+  if (!query) return list;
+  const found = [];
+  let heading = null;
+  for (const item of list) {
+    if (!canSelect(item)) heading = item;
+    else if (item.label.toLowerCase().includes(query.toLowerCase())) {
+      if (heading) found.push(heading);
+      heading = null;
+      found.push(item);
+    }
+  }
+  return found;
+}
+
+export function select(screen, { title, info = [], items, index = 0, back = 'back', searchable = false }) {
   return screen.show(close => {
     let selected = index;
+    let query = '';
+    const current = () => search(call(items), query);
+    const settle = (list, step = 1) => {
+      selected = Math.max(0, Math.min(selected, list.length - 1));
+      if (!list.some(canSelect)) return;
+      while (!canSelect(list[selected])) selected = (selected + step + list.length) % list.length;
+    };
+    const move = (list, step) => {
+      selected = (selected + step + list.length) % list.length;
+      settle(list, step);
+    };
     return {
       render(columns, rows) {
-        const list = call(items);
-        selected = Math.max(0, Math.min(selected, list.length - 1));
+        const list = current();
+        settle(list);
         const top = [...heading(call(title)), '', ...call(info)];
-        if (call(info).length) top.push('');
+        if (searchable) top.push(query ? `Search: ${query}` : chalk.gray('Type to search'));
+        if (call(info).length || searchable) top.push('');
 
         const space = Math.max(3, rows - top.length - 3);
         const start = Math.max(0, Math.min(selected - Math.floor(space / 2), list.length - space));
-        const width = Math.min(50, Math.max(0, ...list.map(item => item.label.length)));
+        const width = Math.min(50, Math.max(0, ...list.filter(canSelect).map(item => item.label.length)));
         const lines = list.slice(start, start + space).map((item, i) => {
+          if (!canSelect(item)) return green(item.heading);
           const active = start + i === selected;
           const value = item.value === undefined ? '' : `  ${chalk.gray(item.value)}`;
           const label = item.label.padEnd(width);
           return active ? `${green('>')} ${chalk.bold(label)}${value}` : `  ${label}${value}`;
         });
-        if (!list.length) lines.push(chalk.gray('  Nothing here yet.'));
-        return [...top, ...lines, '', chalk.gray(`Arrows: move   Enter: select   Esc: ${back}`)];
+        if (!list.length) lines.push(chalk.gray(query ? '  Nothing found.' : '  Nothing here yet.'));
+        return [...top, ...lines, '', chalk.gray(`Arrows: move   Enter: select   Esc: ${query ? 'clear search' : back}`)];
       },
-      key(_, key) {
-        const list = call(items);
-        if (!list.length && key.name !== 'escape') return;
-        if (key.name === 'up') selected = (selected - 1 + list.length) % list.length;
-        if (key.name === 'down') selected = (selected + 1) % list.length;
-        if (key.name === 'pageup') selected = Math.max(0, selected - 10);
-        if (key.name === 'pagedown') selected = Math.min(list.length - 1, selected + 10);
+      key(text, key) {
+        const list = current();
+        if (key.name === 'escape') {
+          if (!query) return close(null);
+          query = '';
+          selected = 0;
+          return undefined;
+        }
+        if (searchable && key.name === 'backspace') {
+          query = query.slice(0, -1);
+          selected = 0;
+          return undefined;
+        }
+        if (searchable && text && !key.ctrl && !key.meta && /^[\w.:/-]$/.test(text)) {
+          query += text;
+          selected = 0;
+          return undefined;
+        }
+        if (!list.some(canSelect)) return undefined;
+        settle(list);
+        if (key.name === 'up') move(list, -1);
+        if (key.name === 'down') move(list, 1);
+        if (key.name === 'pageup') {
+          selected = Math.max(0, selected - 10);
+          settle(list);
+        }
+        if (key.name === 'pagedown') {
+          selected = Math.min(list.length - 1, selected + 10);
+          settle(list, -1);
+        }
         if (key.name === 'return') close({ ...list[selected], index: selected });
-        if (key.name === 'escape') close(null);
+        return undefined;
       },
     };
   });
