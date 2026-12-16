@@ -20,6 +20,7 @@ export class Bot extends EventEmitter {
     this.limiter = new RateLimiter();
     this.handled = new Set();
     this.recentMedia = new Map();
+    this.polls = new Map();
     this.queue = Promise.resolve();
     this.waiting = 0;
     this.answered = 0;
@@ -67,6 +68,7 @@ export class Bot extends EventEmitter {
 
   async handle(msg) {
     if (this.isOld(msg)) return;
+    if (msg.poll) this.keepPoll(msg);
     const command = parseCommand(msg.text, this.settings.get('bot.prefix'));
     if (!this.isForBot(msg, command)) return;
 
@@ -105,6 +107,11 @@ export class Bot extends EventEmitter {
     this.handled.add(msg.id);
     if (this.handled.size > 1000) this.handled.delete(this.handled.values().next().value);
     return false;
+  }
+
+  keepPoll(msg) {
+    this.polls.set(msg.id, msg);
+    if (this.polls.size > 200) this.polls.delete(this.polls.keys().next().value);
   }
 
   isForBot(msg, command) {
@@ -177,9 +184,10 @@ export class Bot extends EventEmitter {
     this.emit('thinking', person);
     try {
       const question = await this.buildQuestion(msg, person);
-      const reply = await this.ollama.chat(this.buildMessages(msg, person, question));
-      const text = toWhatsApp(reply) || "I don't have an answer to that.";
-      await this.reply(msg, text);
+      const voted = msg.poll && (msg.mustVote || this.settings.get('files.pollReply') !== 'text')
+        ? await this.vote(msg, person, question)
+        : null;
+      const text = voted ?? await this.answerWithText(msg, person, question);
       this.remember(msg, question, text);
       this.answered += 1;
       this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
@@ -191,6 +199,39 @@ export class Bot extends EventEmitter {
       if (typing) this.whatsapp.typing(msg.chat, false);
       this.emit('done');
     }
+  }
+
+  async answerWithText(msg, person, question) {
+    const reply = await this.ollama.chat(this.buildMessages(msg, person, question));
+    const text = toWhatsApp(reply) || "I don't have an answer to that.";
+    await this.reply(msg, text);
+    return text;
+  }
+
+  async vote(msg, person, question) {
+    const { options } = msg.poll;
+    const explain = this.settings.get('files.pollReply') === 'both';
+    const content = `${question.content}\n\nVote on this poll. Pick the one option you like best.${explain ? ' Give a short reason.' : ''}`;
+    const format = {
+      type: 'object',
+      properties: {
+        option: { type: 'string', enum: options },
+        ...(explain ? { reason: { type: 'string' } } : {}),
+      },
+      required: explain ? ['option', 'reason'] : ['option'],
+    };
+    let answer;
+    try {
+      answer = JSON.parse(await this.ollama.chat(this.buildMessages(msg, person, { ...question, content }), format));
+      if (!options.includes(answer.option)) throw new Error('The model did not pick an option.');
+      await this.whatsapp.vote(msg.raw, [answer.option]);
+    } catch (error) {
+      this.emit('problem', `Could not vote: ${error.message}`);
+      return null;
+    }
+    const reason = explain ? toWhatsApp(String(answer.reason ?? '')) : '';
+    if (reason) await this.reply(msg, reason);
+    return [`[Voted: ${answer.option}]`, reason].filter(Boolean).join('\n');
   }
 
   async buildQuestion(msg, person) {

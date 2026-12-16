@@ -1,8 +1,10 @@
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import {
   Browsers, DisconnectReason, downloadMediaMessage, fetchLatestWaWebVersion,
-  getAggregateVotesInPollMessage, makeWASocket, useMultiFileAuthState,
+  generateMessageIDV2, getAggregateVotesInPollMessage, getMessageSecret, jidNormalizedUser,
+  makeWASocket, messageSecretCrypto, proto, useMultiFileAuthState,
 } from 'baileys';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
@@ -10,6 +12,31 @@ import { MediaError } from './media.js';
 import { identify, parseMessage } from './parse.js';
 
 const MAX_SENT = 500;
+
+export function createVote(raw, options, me, now = Date.now()) {
+  const secret = getMessageSecret(raw.message);
+  if (!secret) throw new Error('WhatsApp did not send the key of this poll.');
+  const creator = jidNormalizedUser(raw.key.participant || raw.key.remoteJid);
+  const voter = jidNormalizedUser(creator.endsWith('@lid') && me.lid ? me.lid : me.id);
+  const selectedOptions = options.map(option => createHash('sha256').update(option).digest());
+  const encIv = randomBytes(12);
+  const encPayload = messageSecretCrypto.encryptAddon(
+    proto.Message.PollVoteMessage.encode({ selectedOptions }).finish(),
+    secret,
+    encIv,
+    raw.key.id,
+    { originalSender: creator, addonSender: voter },
+    'Poll Vote',
+  );
+  const { remoteJid, id, participant } = raw.key;
+  return {
+    pollUpdateMessage: {
+      pollCreationMessageKey: { remoteJid, id, fromMe: false, ...(participant ? { participant } : {}) },
+      vote: { encPayload, encIv },
+      senderTimestampMs: now,
+    },
+  };
+}
 
 export class WhatsApp extends EventEmitter {
   constructor({ settings, authDir, logFile }) {
@@ -125,6 +152,14 @@ export class WhatsApp extends EventEmitter {
   async sendPoll(chat, question, options) {
     const sent = await this.send(chat, { poll: { name: question, values: options, selectableCount: 1 } });
     this.votes.set(sent.key.id, { chat, question, voters: new Map() });
+  }
+
+  async vote(raw, options) {
+    const { user } = this.socket;
+    await this.socket.relayMessage(raw.key.remoteJid, createVote(raw, options, user), {
+      messageId: generateMessageIDV2(user.id),
+      additionalNodes: [{ tag: 'meta', attrs: { polltype: 'vote' } }],
+    });
   }
 
   onVote(id, updates) {

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
+import { decryptMessageAddon } from 'baileys';
 import { Bot } from '../src/bot.js';
 import { Memory } from '../src/memory.js';
 import { parseMessage } from '../src/parse.js';
@@ -10,6 +12,7 @@ import { paths } from '../src/paths.js';
 import { People } from '../src/people.js';
 import { Persona } from '../src/persona.js';
 import { Settings } from '../src/settings.js';
+import { createVote } from '../src/whatsapp.js';
 
 const ME = { number: '12025550100', lid: '1000' };
 const ADMIN = '12025550111';
@@ -33,11 +36,15 @@ beforeEach(() => {
       can: () => true,
       hasModel: async name => name === 'other',
       refresh: async () => {},
-      chat: async messages => { asked.push(messages); return '**hi**'; },
+      chat: async (messages, format) => {
+        asked.push(messages);
+        return format ? JSON.stringify({ option: 'No', reason: 'because' }) : '**hi**';
+      },
     },
     whatsapp: {
       send: async (chat, text) => { sent.push({ chat, text }); },
       sendPoll: async (chat, question, options) => { sent.push({ chat, question, options }); },
+      vote: async (raw, options) => { sent.push({ chat: raw.key.remoteJid, vote: options }); },
       typing: () => {},
       read: () => {},
     },
@@ -107,7 +114,7 @@ test('rate limit skips admins', async () => {
 test('every message type can be turned off', async () => {
   const poll = { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } };
   await say(USER, poll);
-  assert.equal(asked[0].at(-1).content, '[Poll: Lunch?]\n- Yes\n- No');
+  assert.match(asked[0].at(-1).content, /^\[Poll: Lunch\?\]\n- Yes\n- No\n/);
   await say(ADMIN, '/set files.polls off');
   assert.equal(await say(USER, poll), 'Polls are turned off.');
   await say(ADMIN, '/set files.voice off');
@@ -116,6 +123,32 @@ test('every message type can be turned off', async () => {
   assert.equal(await say(USER, { documentMessage: { mimetype: 'image/png', fileName: 'a.png' } }), 'Images are turned off.');
   await say(ADMIN, '/set files.text off');
   assert.equal(await say(USER, 'hello'), 'Text messages are turned off.');
+});
+
+test('votes on polls', async () => {
+  const poll = { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } };
+  await say(USER, poll);
+  assert.deepEqual(sent, [{ chat: `${USER}@s.whatsapp.net`, vote: ['No'] }]);
+  await say(USER, 'why?');
+  assert.equal(asked[1].at(-2).content, '[Voted: No]');
+  await say(ADMIN, '/set files.pollReply both');
+  assert.equal(await say(USER, poll), 'because');
+  await say(ADMIN, '/set files.pollReply text');
+  assert.equal(await say(USER, poll), '*hi*');
+});
+
+test('a vote can be read by the maker of the poll', async () => {
+  const secret = randomBytes(32);
+  for (const [participant, voter] of [['77@lid', '1000:3@lid'], ['31@s.whatsapp.net', '12025550100:3@s.whatsapp.net']]) {
+    const raw = { key: { remoteJid: '5@g.us', id: 'POLL', participant }, message: { messageContextInfo: { messageSecret: secret } } };
+    const vote = createVote(raw, ['Yes'], { id: '12025550100:3@s.whatsapp.net', lid: '1000:3@lid' });
+    const result = await decryptMessageAddon(
+      { key: { remoteJid: '5@g.us', participant: voter }, message: vote },
+      { me: { id: '99@s.whatsapp.net' }, getParent: async () => ({ messageSecret: secret }) },
+    );
+    assert.ok(result.ok, result.reason);
+    assert.deepEqual(Buffer.from(result.message.selectedOptions[0]), createHash('sha256').update('Yes').digest());
+  }
 });
 
 test('polls, pause, allowlist and model', async () => {

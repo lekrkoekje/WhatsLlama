@@ -33,6 +33,7 @@ export const SCHEMA = {
   'files.videos': { group: 'Files', label: 'Videos and GIFs', type: 'switch', default: true },
   'files.documents': { group: 'Files', label: 'Documents', type: 'switch', default: true },
   'files.polls': { group: 'Files', label: 'Polls', type: 'switch', default: true },
+  'files.pollReply': { group: 'Files', label: 'Answer polls with', type: 'choice', options: ['vote', 'text', 'both'], default: 'vote' },
   'files.locations': { group: 'Files', label: 'Locations', type: 'switch', default: true },
   'files.contacts': { group: 'Files', label: 'Contacts', type: 'switch', default: true },
   'files.events': { group: 'Files', label: 'Events', type: 'switch', default: true },

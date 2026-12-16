@@ -48,8 +48,13 @@ export function readContent(message) {
     };
   }
   if (type.startsWith('pollCreationMessage')) {
-    const options = (node.options ?? []).map(option => `- ${option.optionName}`).join('\n');
-    return { kind: 'poll', text: `[Poll: ${node.name}]\n${options}`, context };
+    const options = (node.options ?? []).map(option => option.optionName);
+    return {
+      kind: 'poll',
+      text: `[Poll: ${node.name}]\n${options.map(option => `- ${option}`).join('\n')}`,
+      context,
+      poll: { options },
+    };
   }
   if (type === 'locationMessage' || type === 'liveLocationMessage') {
     const place = [node.name, node.address].filter(Boolean).join(', ');
@@ -107,6 +112,7 @@ export function parseMessage(raw, me) {
     kind: content.kind,
     text: content.text.trim(),
     media: content.media ?? null,
+    poll: content.poll ?? null,
     quoted,
     mentions: mentions.filter(ids => !sameAccount(ids, me)),
     mentionsBot: mentions.some(ids => sameAccount(ids, me)),

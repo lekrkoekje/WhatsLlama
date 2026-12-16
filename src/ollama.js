@@ -80,8 +80,8 @@ export class Ollama {
     };
   }
 
-  async chat(messages) {
-    const body = { model: this.model, messages, ...this.options() };
+  async chat(messages, format) {
+    const body = { model: this.model, messages, ...this.options(), ...(format ? { format } : {}) };
     if (this.can('thinking')) body.think = this.settings.get('ai.thinking');
 
     let text = '';
