@@ -1,0 +1,259 @@
+import { EventEmitter } from 'node:events';
+import { CommandError, parseCommand } from './commands.js';
+import { formatDuration } from './duration.js';
+import { clean, shorten, toWhatsApp } from './format.js';
+import { RateLimiter } from './limiter.js';
+import { MediaError, kindSetting, prepareMedia, realKind } from './media.js';
+import { describe } from './people.js';
+
+const MAX_AGE = 5 * 60_000;
+const MEDIA_MEMORY = 15 * 60_000;
+const NAMES = {
+  text: 'Text messages', image: 'Images', sticker: 'Stickers', voice: 'Voice messages', video: 'Videos',
+  document: 'Documents', poll: 'Polls', location: 'Locations', contact: 'Contacts', event: 'Events',
+};
+
+export class Bot extends EventEmitter {
+  constructor({ settings, people, persona, memory, ollama, whatsapp }) {
+    super();
+    Object.assign(this, { settings, people, persona, memory, ollama, whatsapp });
+    this.limiter = new RateLimiter();
+    this.handled = new Set();
+    this.recentMedia = new Map();
+    this.queue = Promise.resolve();
+    this.waiting = 0;
+    this.answered = 0;
+    this.startedAt = Date.now();
+  }
+
+  status() {
+    return {
+      paused: this.settings.get('bot.paused'),
+      model: this.settings.get('ai.model'),
+      users: this.people.list.length,
+      banned: this.people.banned().length,
+      waiting: this.waiting,
+      answered: this.answered,
+      uptime: Date.now() - this.startedAt,
+    };
+  }
+
+  async changeSetting(key, input) {
+    if (key === 'ai.model' && !await this.ollama.hasModel(String(input).trim())) {
+      throw new Error(`That model is not installed. Run: ollama pull ${clean(input)}`);
+    }
+    const previous = this.settings.get(key);
+    const value = this.settings.set(key, input);
+    if (key === 'ai.model' || key === 'ai.host') {
+      try {
+        await this.ollama.refresh();
+      } catch (error) {
+        this.settings.set(key, previous);
+        throw error;
+      }
+    }
+    return value;
+  }
+
+  forget(chat) {
+    this.memory.clear(chat);
+    this.recentMedia.delete(chat);
+  }
+
+  forgetAll() {
+    this.memory.clearAll();
+    this.recentMedia.clear();
+  }
+
+  async handle(msg) {
+    if (this.isOld(msg)) return;
+    const command = parseCommand(msg.text, this.settings.get('bot.prefix'));
+    if (!this.isForBot(msg, command)) return;
+
+    const person = this.people.seen(msg.sender);
+    this.emit('incoming', { msg, person });
+
+    const ban = this.people.activeBan(person);
+    if (ban) {
+      if (!ban.notified) {
+        ban.notified = true;
+        this.people.save();
+        const time = ban.until ? `for ${formatDuration(ban.until - Date.now())}` : 'permanently';
+        await this.reply(msg, `You are banned ${time}.${ban.reason ? `\nReason: ${ban.reason}` : ''}`);
+      }
+      return;
+    }
+    if (!person.admin) {
+      if (this.settings.get('bot.paused')) return;
+      if (this.settings.get('chat.access') === 'allowlist' && !person.allowed) return;
+    }
+    if (!person.admin || this.settings.get('limit.admins')) {
+      const limit = this.limiter.check(person.id, this.settings.get('limit.messages'), this.settings.get('limit.seconds'));
+      if (!limit.ok) {
+        if (limit.warn) await this.reply(msg, `Slow down, try again in ${formatDuration(limit.retryIn)}.`);
+        return;
+      }
+    }
+
+    if (this.settings.get('chat.read')) this.whatsapp.read(msg.raw.key);
+    if (command) await this.runCommand(msg, person, command);
+    else await this.ask(msg, person);
+  }
+
+  isOld(msg) {
+    if (this.handled.has(msg.id) || Date.now() - msg.time > MAX_AGE) return true;
+    this.handled.add(msg.id);
+    if (this.handled.size > 1000) this.handled.delete(this.handled.values().next().value);
+    return false;
+  }
+
+  isForBot(msg, command) {
+    if (!msg.isGroup) return this.settings.get('chat.private');
+    const mode = this.settings.get('chat.groups');
+    if (mode === 'off') return false;
+    return mode === 'all' || msg.mentionsBot || Boolean(msg.quoted?.fromBot) || Boolean(command?.command);
+  }
+
+  async runCommand(msg, person, { name, args, command }) {
+    const prefix = this.settings.get('bot.prefix');
+    if (!command || (command.admin && !person.admin)) {
+      if (!msg.isGroup) await this.reply(msg, `I don't know that command. Try ${prefix}help.`);
+      return;
+    }
+    let text;
+    try {
+      text = await command.run({ bot: this, msg, person, args });
+    } catch (error) {
+      if (!(error instanceof CommandError)) this.emit('problem', `${prefix}${name}: ${error.message}`);
+      text = error.message;
+    }
+    if (!text) return;
+    if (msg.isGroup && (command.admin || command.private)) {
+      await this.send(person.lid ? `${person.lid}@lid` : `${person.number}@s.whatsapp.net`, text);
+    } else {
+      await this.reply(msg, text);
+    }
+  }
+
+  async ask(msg, person) {
+    const problem = this.checkContent(msg);
+    if (problem) {
+      if (!msg.isGroup || msg.mentionsBot) await this.reply(msg, problem);
+      return;
+    }
+    if (this.waiting >= this.settings.get('limit.queue')) {
+      await this.reply(msg, "I'm busy right now, try again in a minute.");
+      return;
+    }
+    this.waiting += 1;
+    const job = this.queue.then(() => this.answer(msg, person)).finally(() => { this.waiting -= 1; });
+    this.queue = job.catch(() => {});
+    await job;
+  }
+
+  checkContent(msg) {
+    const kind = msg.media ? realKind(msg.media) : msg.kind;
+    if (kind === 'other') return "I can't read that type of message.";
+    if (!this.settings.get(kindSetting(kind))) return `${NAMES[kind]} are turned off.`;
+    if (msg.text.length > this.settings.get('limit.length')) {
+      return `That message is too long, the limit is ${this.settings.get('limit.length')} characters.`;
+    }
+    if (msg.media?.size > this.settings.get('files.maxMb') * 1024 * 1024) {
+      return `That file is too big, the limit is ${this.settings.get('files.maxMb')} MB.`;
+    }
+    if (['voice', 'video'].includes(kind) && msg.media.seconds > this.settings.get('files.maxSeconds')) {
+      return `That is too long, the limit is ${this.settings.get('files.maxSeconds')} seconds.`;
+    }
+    return null;
+  }
+
+  async answer(msg, person) {
+    if (this.people.activeBan(person)) return;
+    const typing = this.settings.get('chat.typing');
+    const showTyping = () => { if (typing) this.whatsapp.typing(msg.chat, true); };
+    showTyping();
+    const timer = setInterval(showTyping, 8000);
+    const started = Date.now();
+    this.emit('thinking', person);
+    try {
+      const question = await this.buildQuestion(msg, person);
+      const reply = await this.ollama.chat(this.buildMessages(msg, person, question));
+      const text = toWhatsApp(reply) || "I don't have an answer to that.";
+      await this.reply(msg, text);
+      this.remember(msg, question, text);
+      this.answered += 1;
+      this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
+    } catch (error) {
+      if (!(error instanceof MediaError) || error.cause) this.emit('problem', (error.cause ?? error).message);
+      await this.reply(msg, error instanceof MediaError ? error.message : 'Something went wrong, try again later.');
+    } finally {
+      clearInterval(timer);
+      if (typing) this.whatsapp.typing(msg.chat, false);
+      this.emit('done');
+    }
+  }
+
+  async buildQuestion(msg, person) {
+    const parts = [];
+    const attachments = [];
+    const addMedia = async (media, raw) => {
+      const buffer = await this.whatsapp.download(raw, this.settings.get('files.maxMb') * 1024 * 1024);
+      const result = await prepareMedia(media, buffer, this);
+      parts.push(result.text);
+      attachments.push(...result.attachments);
+    };
+
+    if (msg.quoted?.kind) {
+      if (msg.quoted.text) parts.push(`[Replying to ${msg.quoted.fromBot ? 'your message' : 'this message'}: "${shorten(msg.quoted.text, 1500)}"]`);
+      if (msg.quoted.media && !this.checkContent({ ...msg.quoted, text: '' })) await addMedia(msg.quoted.media, msg.quoted.raw);
+    }
+    if (msg.media) await addMedia(msg.media, msg.raw);
+    if (msg.text) parts.push(msg.text);
+
+    const text = parts.join('\n');
+    const name = clean(msg.sender.name).slice(0, 40) || describe(person);
+    return { content: msg.isGroup ? `${name}: ${text}` : text, attachments };
+  }
+
+  buildMessages(msg, person, question) {
+    const messages = [{
+      role: 'system',
+      content: this.persona.build({
+        bot: this.settings.get('bot.name'),
+        user: person.name,
+        chat: msg.isGroup ? 'group chat' : 'private chat',
+      }),
+    }];
+    if (this.settings.get('chat.memory')) {
+      const media = this.recentMedia.get(msg.chat);
+      const reuse = media && !question.attachments.length && Date.now() - media.at < MEDIA_MEMORY;
+      for (const { id, role, content } of this.memory.get(msg.chat, this.settings.get('chat.memoryMessages'))) {
+        messages.push({ role, content, ...(reuse && id === media.id ? { images: media.attachments } : {}) });
+      }
+    }
+    messages.push({
+      role: 'user',
+      content: question.content,
+      ...(question.attachments.length ? { images: question.attachments } : {}),
+    });
+    return messages;
+  }
+
+  remember(msg, question, text) {
+    if (!this.settings.get('chat.memory')) return;
+    this.memory.add(msg.chat, [
+      { id: msg.id, role: 'user', content: question.content, time: msg.time },
+      { role: 'assistant', content: text, time: Date.now() },
+    ], this.settings.get('chat.memoryMessages'));
+    for (const [chat, media] of this.recentMedia) if (Date.now() - media.at > MEDIA_MEMORY) this.recentMedia.delete(chat);
+    if (question.attachments.length) this.recentMedia.set(msg.chat, { id: msg.id, attachments: question.attachments, at: Date.now() });
+  }
+
+  async reply(msg, text) {
+    await this.send(msg.chat, text, msg.isGroup || this.settings.get('chat.quote') ? msg.raw : undefined);
+  }
+
+  async send(chat, text, quoted) {
+    await this.whatsapp.send(chat, shorten(text, 60_000), quoted);
+  }
+}
