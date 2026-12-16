@@ -111,10 +111,7 @@ async function main() {
     if (settings.isNew && !people.admins().length) await menu.setupAdmin();
   }
 
-  whatsapp.start().catch(error => {
-    whatsapp.emit('closed', error.message, 5);
-    whatsapp.reconnect(5);
-  });
+  whatsapp.connect();
   if (screen.interactive) {
     await menu.linkPage();
     await menu.main();

@@ -125,6 +125,11 @@ export class People {
     this.save();
   }
 
+  clear() {
+    this.list = [];
+    this.save();
+  }
+
   admins() { return this.list.filter(p => p.admin); }
   banned() { return this.list.filter(p => this.activeBan(p)); }
   recent() { return [...this.list].sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0)); }

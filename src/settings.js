@@ -116,6 +116,14 @@ export class Settings extends EventEmitter {
     return values;
   }
 
+  restoreDefaults() {
+    const previous = this.values;
+    this.values = Object.fromEntries(Object.entries(SCHEMA).map(([key, rule]) => [key, rule.default]));
+    this.save();
+    const changed = Object.keys(this.values).filter(key => this.values[key] !== previous[key]);
+    return { changed, previous };
+  }
+
   reload() {
     if (!fs.existsSync(this.file)) {
       this.save();

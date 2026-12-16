@@ -67,6 +67,7 @@ export class Menu {
           { label: 'Logs', run: () => logs(this.screen) },
           { label: this.bot.settings.get('bot.paused') ? 'Resume' : 'Pause', run: () => this.togglePause() },
           ...(this.link.state === 'link' ? [{ label: 'Link WhatsApp', run: () => this.linkPage() }] : []),
+          { label: 'Reset', run: () => this.reset() },
           { label: 'Quit', run: () => this.quit() },
         ],
       });
@@ -77,6 +78,46 @@ export class Menu {
 
   async quit() {
     if (await confirm(this.screen, 'Stop the bot?')) this.screen.onQuit();
+  }
+
+  async reset() {
+    const choice = await select(this.screen, {
+      title: 'Reset',
+      items: [
+        { label: 'Reset settings', value: 'keeps users, bans, chats, prompt and rules', run: () => this.resetSettings() },
+        { label: 'Reset everything', value: 'like a new install', run: () => this.resetAll() },
+      ],
+    });
+    await choice?.run();
+  }
+
+  async resetSettings() {
+    if (!await confirm(this.screen, 'Set all settings back to default?')) return;
+    await working(this.screen, 'Resetting settings', () => this.bot.resetSettings());
+    await notice(this.screen, 'Reset settings', 'All settings are back to default.');
+  }
+
+  async resetAll() {
+    const answer = await input(this.screen, {
+      title: 'Reset everything',
+      info: [
+        'This deletes all settings, users, admins, bans, chats, the prompt, the rules and the WhatsApp login.',
+        'You can not undo this. Type RESET to continue.',
+      ],
+      check: text => (text === 'RESET' ? null : 'Type RESET, or press Esc to cancel.'),
+    });
+    if (!answer) return;
+    const unlinked = await working(this.screen, 'Resetting everything', () => this.bot.resetAll());
+    this.screen.logs.length = 0;
+    this.activity = null;
+    Object.assign(this.link, { state: 'connecting', text: 'Connecting to WhatsApp', qr: null, code: null });
+    if (!unlinked) {
+      await notice(this.screen, 'Almost done', 'WhatsApp did not answer. Remove the bot yourself on its phone: WhatsApp > Settings > Linked devices.');
+    }
+    await this.startModel();
+    await this.setupAdmin();
+    this.bot.whatsapp.connect();
+    await this.linkPage();
   }
 
   togglePause() {
