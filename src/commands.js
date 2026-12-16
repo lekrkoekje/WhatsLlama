@@ -32,6 +32,26 @@ function knownPerson(ctx) {
 const list = (title, lines, empty) => (lines.length ? `*${title}*\n${lines.join('\n')}` : empty);
 const splitWord = text => text.match(/^(\S+)\s*([\s\S]*)$/)?.slice(1) ?? ['', ''];
 
+function checkOptions(bot) {
+  if (!bot.settings.get('chat.userOptions')) throw new CommandError('The admin turned this off.');
+}
+
+function textOption({ key, max, about, usage, show, done }) {
+  return {
+    about,
+    usage,
+    run({ bot, person, args }) {
+      checkOptions(bot);
+      const value = clean(args);
+      if (!value) return show(person.options?.[key]);
+      if (value.length > max) throw new CommandError(`Use at most ${max} characters.`);
+      const reset = /^reset$/i.test(value);
+      bot.people.setOption(person, key, reset ? null : value);
+      return reset ? 'Done, back to normal.' : done(value);
+    },
+  };
+}
+
 export const COMMANDS = {
   help: {
     about: 'show this list',
@@ -50,6 +70,88 @@ export const COMMANDS = {
       if (msg.isGroup && !person.admin) throw new CommandError('Only admins can do that in a group.');
       bot.forget(msg.chat);
       return 'Done, I forgot this conversation.';
+    },
+  },
+
+  memory: {
+    usage: '[on | off]',
+    about: 'let me remember what you say, or not',
+    run({ bot, msg, person, args }) {
+      checkOptions(bot);
+      if (!bot.settings.get('chat.memory')) throw new CommandError('The admin turned memory off for everyone.');
+      if (!args) return `Memory is ${bot.usesMemory(person) ? 'on' : 'off'}.`;
+      if (!/^(on|off)$/i.test(args)) throw new CommandError('Use on or off.');
+      const on = args.toLowerCase() === 'on';
+      bot.people.setOption(person, 'memory', on ? null : false);
+      if (on) return 'Memory is on.';
+      if (!msg.isGroup) bot.forget(msg.chat);
+      return msg.isGroup ? 'Memory is off. I will not save your new messages.' : 'Memory is off, and I forgot this conversation.';
+    },
+  },
+
+  retry: {
+    about: 'answer your last message again',
+    async run({ bot, msg, person }) {
+      if (!await bot.retry(msg, person)) throw new CommandError('There is nothing to answer again.');
+    },
+  },
+
+  language: textOption({
+    key: 'language', max: 30, usage: '[language | reset]', about: 'always answer you in one language',
+    show: value => (value ? `I answer you in ${value}.` : 'I answer in the language you write in.'),
+    done: value => `I will answer you in ${value}.`,
+  }),
+
+  length: {
+    usage: '[short | normal | long]',
+    about: 'how long my answers are',
+    run({ bot, person, args }) {
+      checkOptions(bot);
+      const value = args.toLowerCase();
+      if (!value) return `Answer length: ${person.options?.length ?? 'normal'}.`;
+      if (!['short', 'normal', 'long'].includes(value)) throw new CommandError('Use short, normal or long.');
+      bot.people.setOption(person, 'length', value === 'normal' ? null : value);
+      return `Answer length: ${value}.`;
+    },
+  },
+
+  name: textOption({
+    key: 'name', max: 40, usage: '[name | reset]', about: 'what I call you',
+    show: value => (value ? `I call you ${value}.` : 'I use your WhatsApp name.'),
+    done: value => `I will call you ${value}.`,
+  }),
+
+  about: textOption({
+    key: 'about', max: 300, usage: '[text | reset]', about: 'tell me something to keep in mind about you',
+    show: value => (value ? `You told me: ${value}` : 'You did not tell me anything yet.'),
+    done: () => 'Got it, I will keep that in mind.',
+  }),
+
+  model: {
+    about: 'show which AI model I use',
+    run: ({ bot }) => {
+      const abilities = ['text', bot.ollama.can('vision') && 'images', bot.ollama.can('audio') && 'audio'].filter(Boolean);
+      return `I use ${bot.settings.get('ai.model')}. It understands ${abilities.join(', ')}.`;
+    },
+  },
+
+  export: {
+    about: 'get this conversation as a file',
+    async run({ bot, msg }) {
+      if (msg.isGroup) throw new CommandError('Use this in a private chat with me.');
+      const messages = bot.memory.get(msg.chat, bot.settings.get('chat.memoryMessages'));
+      if (!messages.length) throw new CommandError('I have nothing saved from this chat.');
+      const text = messages.map(({ role, content, time }) =>
+        `[${new Date(time).toLocaleString('en-GB')}] ${role === 'user' ? 'You' : bot.settings.get('bot.name')}: ${content}`).join('\n\n');
+      await bot.whatsapp.send(msg.chat, { document: Buffer.from(text), fileName: 'chat.txt', mimetype: 'text/plain' });
+    },
+  },
+
+  forgetme: {
+    about: 'delete our private chat and your options',
+    run({ bot, person }) {
+      bot.forgetPerson(person);
+      return 'Done, I forgot our private chat and your options. Messages in groups stay until an admin resets that group.';
     },
   },
 
@@ -96,7 +198,11 @@ export const COMMANDS = {
         `ID: ${person.lid ? `lid:${person.lid}` : '-'}`,
         `Role: ${person.admin ? 'admin' : 'user'}`,
         `Messages: ${person.messages}`,
-        `Memory: ${bot.settings.get('chat.memory') ? 'on' : 'off'}`,
+        `Memory: ${bot.usesMemory(person) ? 'on' : 'off'}`,
+        `Language: ${person.options?.language ?? 'automatic'}`,
+        `Answer length: ${person.options?.length ?? 'normal'}`,
+        `Call me: ${person.options?.name ?? '-'}`,
+        `About: ${person.options?.about ?? '-'}`,
       ].join('\n');
     },
   },

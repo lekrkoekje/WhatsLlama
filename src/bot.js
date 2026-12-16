@@ -21,6 +21,7 @@ export class Bot extends EventEmitter {
     this.handled = new Set();
     this.recentMedia = new Map();
     this.polls = new Map();
+    this.lastQuestions = new Map();
     this.queue = Promise.resolve();
     this.waiting = 0;
     this.answered = 0;
@@ -70,11 +71,35 @@ export class Bot extends EventEmitter {
   forget(chat) {
     this.memory.clear(chat);
     this.recentMedia.delete(chat);
+    this.lastQuestions.delete(chat);
+  }
+
+  forgetPerson(person) {
+    if (person.lid) this.forget(`${person.lid}@lid`);
+    if (person.number) this.forget(`${person.number}@s.whatsapp.net`);
+    this.people.forget(person);
+  }
+
+  options(person) {
+    return this.settings.get('chat.userOptions') ? person.options ?? {} : {};
+  }
+
+  usesMemory(person) {
+    return this.settings.get('chat.memory') && this.options(person).memory !== false;
+  }
+
+  async retry(msg, person) {
+    const last = this.lastQuestions.get(msg.chat);
+    if (!last || last.person !== person) return false;
+    this.memory.dropFrom(msg.chat, last.msg.id);
+    await this.ask(last.msg, person);
+    return true;
   }
 
   forgetAll() {
     this.memory.clearAll();
     this.recentMedia.clear();
+    this.lastQuestions.clear();
   }
 
   async handle(msg) {
@@ -193,13 +218,16 @@ export class Bot extends EventEmitter {
     const timer = setInterval(showTyping, 8000);
     const started = Date.now();
     this.emit('thinking', person);
+    this.lastQuestions.delete(msg.chat);
+    this.lastQuestions.set(msg.chat, { msg, person });
+    if (this.lastQuestions.size > 200) this.lastQuestions.delete(this.lastQuestions.keys().next().value);
     try {
       const question = await this.buildQuestion(msg, person);
       const voted = msg.poll && (msg.mustVote || this.settings.get('files.pollReply') !== 'text')
         ? await this.vote(msg, person, question)
         : null;
       const text = voted ?? await this.answerWithText(msg, person, question);
-      this.remember(msg, question, text);
+      if (this.usesMemory(person)) this.remember(msg, question, text);
       this.answered += 1;
       this.emit('reply', { person, text, seconds: (Date.now() - started) / 1000 });
     } catch (error) {
@@ -274,9 +302,10 @@ export class Bot extends EventEmitter {
         bot: this.settings.get('bot.name'),
         user: person.name,
         chat: msg.isGroup ? 'group chat' : 'private chat',
+        options: this.options(person),
       }),
     }];
-    if (this.settings.get('chat.memory')) {
+    if (msg.isGroup ? this.settings.get('chat.memory') : this.usesMemory(person)) {
       const media = this.recentMedia.get(msg.chat);
       const reuse = media && !question.attachments.length && Date.now() - media.at < MEDIA_MEMORY;
       for (const { id, role, content } of this.memory.get(msg.chat, this.settings.get('chat.memoryMessages'))) {
@@ -292,7 +321,6 @@ export class Bot extends EventEmitter {
   }
 
   remember(msg, question, text) {
-    if (!this.settings.get('chat.memory')) return;
     this.memory.add(msg.chat, [
       { id: msg.id, role: 'user', content: question.content, time: msg.time },
       { role: 'assistant', content: text, time: Date.now() },

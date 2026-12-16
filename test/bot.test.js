@@ -125,6 +125,40 @@ test('every message type can be turned off', async () => {
   assert.equal(await say(USER, 'hello'), 'Text messages are turned off.');
 });
 
+test('users have their own options', async () => {
+  await say(ADMIN, '/set limit.messages 0');
+  assert.equal(await say(USER, '/memory off'), 'Memory is off, and I forgot this conversation.');
+  await say(USER, 'one');
+  await say(USER, 'two');
+  assert.equal(asked[1].length, 2);
+  await say(USER, '/memory on');
+  await say(USER, '/language Dutch');
+  await say(USER, '/length short');
+  await say(USER, '/name Boss');
+  await say(USER, 'three');
+  assert.match(asked[2][0].content, /- Call them Boss\.\n- Answer in Dutch\.\n- Keep answers very short\./);
+  await say(ADMIN, 'hello');
+  assert.doesNotMatch(asked[3][0].content, /Boss/);
+  await say(ADMIN, '/set chat.userOptions off');
+  assert.equal(await say(USER, '/name Boss'), 'The admin turned this off.');
+});
+
+test('retry, export and forgetme', async () => {
+  await say(ADMIN, '/retry');
+  assert.match(sent.at(-1).text, /nothing to answer/);
+  await say(USER, 'one');
+  await say(USER, 'two');
+  await say(USER, '/retry');
+  assert.deepEqual(asked[2].slice(1).map(m => m.content), ['one', '*hi*', 'two']);
+  await say(USER, '/export');
+  assert.match(sent.at(-1).text.document.toString(), /You: one[\s\S]*You: two/);
+  await say(USER, '/about I like tea');
+  await say(USER, '/forgetme');
+  await say(USER, 'three');
+  assert.equal(asked[3].length, 2);
+  assert.doesNotMatch(asked[3][0].content, /tea/);
+});
+
 test('votes on polls', async () => {
   const poll = { pollCreationMessageV3: { name: 'Lunch?', options: [{ optionName: 'Yes' }, { optionName: 'No' }] } };
   await say(USER, poll);
